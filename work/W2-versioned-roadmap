@@ -1,0 +1,28 @@
+W2 VERSIONED ROADMAP
+
+Date: 2026-12-01
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Commits: the commit containing this record.
+Continues: W1
+
+GUIDANCE
+
+  Fred: "Make the ROADMAP more detailed. I want to see all the 0.1.x
+    and 0.2.x and 0.3.x milestones spelled out and plans for each phase
+    more thought through and specified in greater precision."
+
+DONE
+
+  - Specified 18 milestones across reliability, document structure
+    and visual layout. Each has work items and acceptance in P01–P03.
+  - Kept the 0.1.0 baseline in progress pending the physical VT trial.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  Complete the physical VT trial and start P01's terminal and pipeline
+  reliability milestone. Later milestones build on that baseline.

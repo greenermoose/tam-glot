@@ -1,34 +1,61 @@
 # tam-glot roadmap
 
-A terminal and pipeline converter for structured documents and fixed pages.
+tam-glot converts documents in a Linux kernel VT, a terminal emulator,
+or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.0 on dev.
-- **Progress:** PH01 is in development and awaiting a physical VT trial.
-- **Versioning:** Each feature advances the minor version. Fixes advance the patch.
+- **Current version:** 0.1.0 on `dev`.
+- **Progress:** Zero of three phases are complete. The first build passes
+  the 20-route fixture matrix and PTY checks. Its physical VT trial is
+  pending. The first follow-up is 0.1.1, terminal and pipeline reliability.
+- **Versioning:** The minor number identifies the phase. The patch
+  number tracks the ordered milestones and fixes within it.
 
 ## Phase summary
 
 | Phase | Versions | Goal | Plan | Status |
 | --- | --- | --- | --- | --- |
-| PH01 | 0.1.x | Initial DOCX, PDF, PPT and PPTX conversion matrix | [P01](plans/P01-conversion.md) | In progress |
-| PH02 | 0.2.x onward | Improve layout and broaden input coverage | [P02](plans/P02-fidelity.md) | Planned |
+| PH01 | 0.1.0–0.1.5 | Verify the first matrix and fix losses in the existing format and CLI contract | [P01](plans/P01-conversion.md) | In progress |
+| PH02 | 0.2.0–0.2.5 | Make section, table, list, slide, and PDF reading structure available to the writers | [P02](plans/P02-fidelity.md) | Planned |
+| PH03 | 0.3.0–0.3.5 | Improve pagination, drawing placement, and typography with measured visual comparisons | [P03](plans/P03-layout.md) | Planned |
 
 ## Phases and milestones
 
-### Phase PH01: Initial conversion (0.1.x) — [P01](plans/P01-conversion.md)
+### Phase PH01: First conversion matrix (0.1.x) — [P01](plans/P01-conversion.md)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| 0.1.0 | CLI, native document readers, and five writers | In progress |
+| 0.1.0 | Build the C17 CLI, VT prompt, four readers, and five outputs. Verify the 20 routes and try the physical console. | In progress |
+| 0.1.1 | Make prompt cancellation, retries, pipe failures, and output conflicts predictable. Verify that failed conversion leaves named destinations intact. | Planned |
+| 0.1.2 | Repair DOCX inline text and package resolution. Cover namespace variants, whitespace, mixed runs, and embedded image order. | Planned |
+| 0.1.3 | Repair PDF page traversal, stream decoding, and text extraction on everyday PDFs. Verify hidden text and image-only pages. | Planned |
+| 0.1.4 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Planned |
+| 0.1.5 | Verify bounded parsing and consistent loss reporting across the matrix. Confirm offline builds, install, and cleanup. | Planned |
 
-### Phase PH02: Fidelity (0.2.x onward) — [P02](plans/P02-fidelity.md)
+### Phase PH02: Document structure (0.2.x) — [P02](plans/P02-fidelity.md)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| 0.2.0 | Expand document and page fidelity on independent fixtures | Planned |
-| 0.3.0 | Extend Office and PDF layout fidelity | Planned |
+| 0.2.0 | Introduce ordered semantic content with explicit sections, nested lists, cells, and references alongside fixed-page objects. | Planned |
+| 0.2.1 | Resolve DOCX heading and list inheritance, nesting, and restarts. Preserve merged table cells and text order. | Planned |
+| 0.2.2 | Attach Word headers and footers to sections and bind footnotes, endnotes, bookmarks, and links to their references. | Planned |
+| 0.2.3 | Resolve slide titles, list levels, notes, and safe links through the distinct PPT and PPTX reader paths. | Planned |
+| 0.2.4 | Extract logical PDF text using tags and ActualText when available, with a tested fallback for untagged and multicolumn pages. | Planned |
+| 0.2.5 | Verify structure across all writers with shared expected text and feature-specific assertions. Clarify which target formats simplify each feature. | Planned |
+
+### Phase PH03: Visual layout (0.3.x) — [P03](plans/P03-layout.md)
+
+| Version | Milestone | Status |
+| --- | --- | --- |
+| 0.3.0 | Establish shared page geometry, drawing transforms, clipping, and paint order. Prove agreement between HTML/CSS and generated PDF. | Planned |
+| 0.3.1 | Paginate Word sections with margins, breaks, headers, footers, table headers, and inline image sizing. | Planned |
+| 0.3.2 | Render slide layout and master layers, theme colors, rotated groups, simple paths, and cropped pictures in PPT and PPTX. | Planned |
+| 0.3.3 | Reconstruct supported PDF graphics and text placement in HTML, including crop and rotation, clipping, and transparency. | Planned |
+| 0.3.4 | Improve font selection, spacing, kerning, and Unicode extraction with deterministic font assets and explicit fallback reporting. | Planned |
+| 0.3.5 | Run the full fidelity comparison against independent references and verify a mixed set of documents in the VT prompt and a pipeline. | Planned |
 
 ## How a milestone is done
 
-The phase checks pass, Fred tries the build, and VERSION, the phase
-plan, and the roadmap are updated together.
+Its phase plan defines the expected output and checks. Run the full
+regression suite and the milestone-specific checks, record the evidence
+in `work/`, and have Fred try the build. Update `VERSION` for code
+changes and update the phase plan and roadmap status in the same change.

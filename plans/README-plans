@@ -38,4 +38,6 @@ KEEPING PLANS CURRENT
 
 IN THIS REPOSITORY
 
-  P01-conversion.md covers the initial conversion matrix.
+  P01-conversion.md covers the first matrix and reliability fixes.
+  P02-fidelity.md covers semantic document structure and reading order.
+  P03-layout.md covers measured page, slide and typography fidelity.
