@@ -1,0 +1,55 @@
+W1 INITIAL CONVERSION
+
+Date: 2026-12-01
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Commits: 4164d82 and the commit containing this record.
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Create a new repo called tam-glot that is a universal file
+    converter that runs in a kernel VT or terminal emulator. Create the
+    new repo to the tam-idol 1.5.1 standard in [redacted: local path].
+    For ideas, review LibreOffice, Pandoc, Mammoth, and docx2txt and
+    python-docx and any other open-source file conversion program or
+    library you can find. tam-glot should be written in C17 with no
+    dependencies other than libtam. Input file formats must include docx
+    (Microsoft Word) and pdf and ppt (Microsoft Powerpoint). Output file
+    formats must include plain text, markdown, HTML and CSS, and PDF.
+    Make sure tam-glot is easy to use both interactively and as part of
+    a pipeline for document conversion. The goal is for the output format
+    to retain as much of the content and visual format of the original
+    file format as possible."
+
+  Fred: "Implement the plan."
+
+  Fred: "Put your idea research in the ideas/ folder under tam-glot."
+
+  Fred: "Do a deeper analysis of each in the ideas/ folder. What you've
+    put in there is pretty lame."
+
+  Fred: "See tam-atom for an example of a good ideas/ folder."
+
+  Fred: "Also handle PowerPoint pptx format"
+
+DONE
+
+  - Initialized dev and adopted the tam-idol 1.5.1 layout.
+  - Implemented the CLI, terminal prompt, four readers and five writers.
+  - Reviewed eight upstream projects and synthesized the design choices.
+  - Added independent Office and PDF fixtures and tests for format
+    detection, layout, Unicode, pipelines and atomic publication.
+  - Passed 20 conversions, PTY tests, Poppler checks, scratch install
+    and uninstall, and the tam-idol 1.5.1 checker.
+
+FAILED
+
+  - LeakSanitizer needed a run outside the sandbox. The conversion
+    suite passed there, and ASan/UBSan passed again on the final tree.
+  - The physical kernel console trial still needs Fred.
+
+HANDOFF
+
+  P02 and arch/conversion.md identify the remaining model and layout
+  gaps. See ideas/synthesis.md for the upstream evidence and test cases.

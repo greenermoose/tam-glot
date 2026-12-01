@@ -1,0 +1,33 @@
+tam-glot copyright and license notices
+
+The portions of tam-glot written by a human are Copyright (C) 2026 Fred Horch.
+
+tam-glot is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version. See LICENSE for the full text.
+
+tam-glot is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE.
+
+
+CODE TAKEN FROM OTHER PROJECTS
+
+miniz
+  Copyright 2013-2014 RAD Game Tools and Valve Software.
+  Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC.
+  See vendor/miniz/LICENSE for the MIT license.
+
+yxml
+  Copyright (c) 2013-2014 Yoran Heling.
+  See vendor/yxml/COPYING for the MIT license.
+
+stb_image
+  Copyright (c) 2017 Sean Barrett.
+  See vendor/stb/LICENSE and the source header for the MIT option.
+
+DejaVu Sans
+  Copyright (c) 2003 Bitstream, Inc. and (c) Tavmjong Bah for
+  glyphs imported from Arev. DejaVu changes are in the public domain.
+  See vendor/fonts/LICENSE for the full font license text.

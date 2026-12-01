@@ -1,0 +1,8 @@
+Original inputs made for tam-glot. The Word ZIP contains a heading,
+two text runs with different styles, a table, a PNG and an unsafe
+hyperlink case. It was assembled directly from Office Open XML.
+
+The two-slide PPT, PPTX and PDF were exported separately from the
+same original ODP presentation with LibreOffice Impress. It contains
+two text boxes at known coordinates on each slide and accented text.
+The PPT was exported using the MS PowerPoint 97 filter.

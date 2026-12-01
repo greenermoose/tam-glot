@@ -1,0 +1,74 @@
+TAM-GLOT
+
+  Convert DOCX, PDF, PPT, and PPTX to text, Markdown,
+  HTML, CSS, or PDF on a Linux console or in a terminal emulator.
+
+  Follows the tam-idol 1.5.1 standard.
+
+
+BUILD
+
+  Build with a C17 compiler, Make, and libtam.
+
+    make
+    make test
+    make install
+
+  PREFIX and LIBTAM_PREFIX default to ~/.local. Choose LIBTAM_PREFIX
+  if libtam was installed elsewhere. The executable uses libc and
+  statically linked libtam. Bundled codecs and fonts build offline.
+
+
+USE
+
+    tam-glot                         prompt in a terminal
+    tam-glot chapter.docx            UTF-8 text on stdout
+    tam-glot slides.ppt -o slides.html
+    tam-glot chapter.docx -o chapter.pdf
+    cat paper.pdf | tam-glot -t md > paper.md
+
+  Input detection uses file contents. Supply -f to require a format.
+  Use -t to choose an output format or let -o infer it by extension.
+  Use - for stdin or stdout. Diagnostics go to stderr. Files are
+  written after conversion, and an existing file requires --force.
+
+  HTML includes its own stylesheet and supported images. To create
+  separate files, convert the same input twice.
+
+    tam-glot chapter.docx -o chapter.css
+    tam-glot chapter.docx --stylesheet chapter.css -o chapter.html
+
+  Exit status 0 means success, 1 means conversion or I/O failure, 2
+  means invalid invocation, and 3 means --strict rejected a reported
+  loss. Text and Markdown require extractable text. CSS contains styles
+  and geometry for the matching HTML. PDF-to-PDF validates the file's
+  container and copies the original bytes.
+
+
+FIDELITY
+
+  DOCX supports paragraphs, run formatting, heading styles, basic
+  lists and tables, links, images, headers, footers and note text.
+  PDF import supports common filters and selectable text, including
+  ToUnicode mappings. PPT import supports binary 97–2003 documents,
+  including slide order and positioned text. See arch/conversion.md
+  for the features and known gaps of this development build.
+
+  Complex page layout, advanced graphics, OCR, exact font matching
+  and rich presentation effects need further work. PPTX support
+  covers common slide content and shares the Office package reader.
+
+
+WHERE THINGS ARE
+
+  src/               conversion code and entry point
+  include/           internal document model
+  vendor/            bundled codec source and fonts
+  tests/             conversion fixtures and command tests
+  ideas/             upstream research, starting with synthesis.md
+  arch/              architecture and supported format details
+  plans/             milestone plans
+  keys/              terminal prompt controls
+  work/WHATNOW       current state and next work
+  UPSTREAM.md        bundled code and font provenance
+  COPYRIGHT          copyright and license notices

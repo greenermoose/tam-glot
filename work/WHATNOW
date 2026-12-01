@@ -1,0 +1,25 @@
+WHATNOW
+
+Updated: 2026-12-01, with W1
+
+STATE
+
+  On dev, 0.1.0 converts DOCX, PDF, PPT and PPTX to text, Markdown,
+  HTML, CSS and PDF. W1 covers the initial implementation and checks.
+  Ideas and upstream tradeoffs start at ideas/synthesis.md.
+
+NEXT
+
+  1. Compare tricky Office layouts and tagged PDFs against independent
+     references. Record losses in small fixtures before changing readers.
+  2. Improve Word section flow, slide masters and PDF text placement
+     under P02.
+
+WAITING FOR FRED
+
+  Try the no-argument prompt on a physical Linux console.
+
+WATCH OUT
+
+  This is a development build. arch/conversion.md lists the current
+  fidelity limits. Strict mode catches only losses the reader reports.
