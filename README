@@ -29,8 +29,16 @@ USE
 
   Input detection uses file contents. Supply -f to require a format.
   Use -t to choose an output format or let -o infer it by extension.
-  Use - for stdin or stdout. Diagnostics go to stderr. Files are
-  written after conversion, and an existing file requires --force.
+  Use - for stdin or stdout. Diagnostics go to stderr, so stdout
+  carries the document only and can be redirected safely.
+
+  A named output is staged and published atomically. A second writer
+  cannot replace it, and an existing file requires --force. In the
+  prompt an existing file is offered "Overwrite? [y/N]" instead. The
+  prompt re-asks after an invalid answer and rejects an unreadable
+  input, an unknown format, a missing parent directory, and a
+  destination that is a directory or the input itself. Published
+  files follow your umask.
 
   HTML includes its own stylesheet and supported images. To create
   separate files, convert the same input twice.
@@ -40,9 +48,12 @@ USE
 
   Exit status 0 means success, 1 means conversion or I/O failure, 2
   means invalid invocation, and 3 means --strict rejected a reported
-  loss. Text and Markdown require extractable text. CSS contains styles
-  and geometry for the matching HTML. PDF-to-PDF validates the file's
-  container and copies the original bytes.
+  loss. End-of-input at a prompt cancels with 0 and touches no files.
+  An interrupt (Ctrl-C, SIGTERM or SIGHUP) exits with 128 plus the
+  signal number, 130 for Ctrl-C, and leaves no output or temporary
+  file behind. Text and Markdown require extractable text. CSS
+  contains styles and geometry for the matching HTML. PDF-to-PDF
+  validates the file's container and copies the original bytes.
 
 
 FIDELITY

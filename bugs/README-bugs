@@ -80,4 +80,10 @@ BUGS IN OTHER PROJECTS
 
 IN THIS REPOSITORY
 
-  No tracked bugs. See the README for format limitations.
+  Core features: DOCX, PDF, PPT and PPTX conversion to text, Markdown,
+  HTML, CSS and PDF; the terminal prompt; and pipeline operation.
+
+  Index: add one line per bug: its file name and title. Read the record
+  for its status; the index does not repeat it.
+
+    B1-output-mode-follows-umask.md   Published files ignored the umask

@@ -1,7 +1,7 @@
 # P01 First conversion matrix
 
-Status — In progress on 0.1.0. The automated baseline passed. Physical
-kernel VT acceptance is pending.
+Status — In progress on 0.1.1. The automated baseline and the reliability
+slice passed. Physical kernel VT acceptance of both versions is pending.
 
 ## Goal
 
@@ -33,6 +33,13 @@ phase with a known baseline for PH02's document structure work.
   consumer, unreadable input, a failed write, duplicate destinations,
   and input/output aliases through symlinks and hardlinks. Keep the
   existing exit meanings and separate signal exits from conversion errors.
+- **Automated evidence recorded in W3.** The 20 routes still pass, the
+  PTYs cover success, correction, EOF and interruption, eight writers to
+  one absent destination produced one winner, a failed, strict-rejected
+  or interrupted named conversion preserved the file and left no
+  `.tam-glot-*` sibling, and a closed consumer returned 1 promptly.
+  `make sanitize` and the scratch install passed. B1 fixed the old 0600
+  output mode.
 - **Accept when** PTYs cover success, correction, EOF and interruption.
   Two writers targeting one absent destination without `--force` produce
   exactly one winner. A failed or interrupted named conversion preserves

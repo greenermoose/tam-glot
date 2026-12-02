@@ -67,65 +67,245 @@ static void help(FILE *out)
           "  -h, --help             Show this help\n", out);
 }
 
-static char *ask(const char *label)
+enum answer { ANSWER_OK, ANSWER_EOF, ANSWER_INTERRUPT, ANSWER_ERROR };
+
+static enum answer ask_line(const char *label, char **line)
 {
+    if (interrupted)
+        return ANSWER_INTERRUPT;
     fprintf(stderr, "%s", label);
     fflush(stderr);
-    char *line = NULL;
+    *line = NULL;
     size_t cap = 0;
-    ssize_t count = getline(&line, &cap, stdin);
+    errno = 0;
+    ssize_t count = getline(line, &cap, stdin);
     if (count < 0) {
-        free(line);
-        return NULL;
+        int saved = errno;
+        free(*line);
+        *line = NULL;
+        if (interrupted || saved == EINTR)
+            return ANSWER_INTERRUPT;
+        if (ferror(stdin)) {
+            fprintf(stderr, "tam-glot: cannot read terminal input: %s\n",
+                    strerror(saved ? saved : EIO));
+            return ANSWER_ERROR;
+        }
+        return ANSWER_EOF;
     }
-    while (count > 0 && (line[count - 1] == '\n' || line[count - 1] == '\r'))
-        line[--count] = 0;
-    return line;
+    while (count > 0 &&
+           ((*line)[count - 1] == '\n' || (*line)[count - 1] == '\r'))
+        (*line)[--count] = 0;
+    return ANSWER_OK;
 }
 
-static int wizard(char **in, char **out, Format *to)
+static int stop_answer(enum answer answer)
 {
-    *in = ask("Input file: ");
-    if (!*in || !**in)
-        return 2;
-    fputs("1 Text  2 Markdown  3 HTML  4 CSS  5 PDF\n", stderr);
-    char *choice = ask("Output format [1]: ");
-    if (!choice)
-        return 2;
-    static const Format menu[] = {TEXT, MARKDOWN, HTML, CSS, PDF};
-    *to = !*choice ? TEXT :
-          (choice[0] >= '1' && choice[0] <= '5' && !choice[1]) ?
-          menu[choice[0] - '1'] : format(choice);
-    free(choice);
-    if (*to == UNKNOWN || *to == DOCX || *to == PPT || *to == PPTX)
-        return 2;
-    const char *base = strrchr(*in, '/');
-    const char *dot = strrchr(base ? base + 1 : *in, '.');
-    size_t stem = dot && dot != (base ? base + 1 : *in) ?
-                  (size_t)(dot - *in) : strlen(*in);
-    if (*to == PDF && dot && !strcasecmp(dot, ".pdf"))
-        stem = strlen(*in);
-    char *suggestion = malloc(stem + 8);
-    if (!suggestion)
+    if (answer == ANSWER_EOF || answer == ANSWER_INTERRUPT)
+        fputc('\n', stderr);
+    if (answer == ANSWER_INTERRUPT)
+        return 128 + (interrupted ? interrupted : SIGINT);
+    return answer == ANSWER_ERROR ? 2 : 0;
+}
+
+static bool same_file(const char *path, const struct stat *input)
+{
+    struct stat dest;
+    return stat(path, &dest) == 0 && input->st_ino == dest.st_ino &&
+           input->st_dev == dest.st_dev;
+}
+
+static bool readable_file(const char *path, struct stat *st)
+{
+    if (stat(path, st) < 0)
+        return false;
+    if (S_ISDIR(st->st_mode)) {
+        errno = EISDIR;
+        return false;
+    }
+    return access(path, R_OK) == 0;
+}
+
+static bool parent_writable(const char *path, struct stat *st)
+{
+    const char *slash = strrchr(path, '/');
+    if (!slash)
+        return stat(".", st) == 0 && S_ISDIR(st->st_mode) &&
+               access(".", W_OK | X_OK) == 0;
+    size_t len = (size_t)(slash - path);
+    if (!len)
+        return stat("/", st) == 0 && S_ISDIR(st->st_mode) &&
+               access("/", W_OK | X_OK) == 0;
+    char *parent = malloc(len + 1);
+    if (!parent) {
+        errno = ENOMEM;
+        return false;
+    }
+    memcpy(parent, path, len);
+    parent[len] = 0;
+    bool ok = stat(parent, st) == 0 && S_ISDIR(st->st_mode) &&
+              access(parent, W_OK | X_OK) == 0;
+    int saved = errno;
+    free(parent);
+    errno = saved;
+    return ok;
+}
+
+static bool output_format(Format type)
+{
+    return type == TEXT || type == MARKDOWN || type == HTML ||
+           type == CSS || type == PDF;
+}
+
+static char *suggest_name(const char *input, Format type)
+{
+    const char *base = strrchr(input, '/');
+    base = base ? base + 1 : input;
+    const char *dot = strrchr(base, '.');
+    size_t stem = dot && dot != base ? (size_t)(dot - input) : strlen(input);
+    const char *suffix = dot && dot != base &&
+                         !strcasecmp(dot + 1, names[type]) ? "-out" : "";
+    size_t ext = strlen(names[type]);
+    char *name = malloc(stem + strlen(suffix) + ext + 2);
+    if (!name)
+        return NULL;
+    memcpy(name, input, stem);
+    size_t at = stem;
+    if (*suffix) {
+        memcpy(name + at, suffix, strlen(suffix));
+        at += strlen(suffix);
+    }
+    name[at++] = '.';
+    memcpy(name + at, names[type], ext + 1);
+    return name;
+}
+
+static int wizard(char **in, char **out, Format *to, bool *force, bool *ready)
+{
+    struct stat input;
+    *ready = false;
+    for (;;) {
+        enum answer answer = ask_line("Input file: ", in);
+        if (answer != ANSWER_OK)
+            return stop_answer(answer);
+        if (!**in) {
+            fputs("Enter a file path.\n", stderr);
+            continue;
+        }
+        if (!strcmp(*in, "-")) {
+            fputs("Enter a file path, not '-'.\n", stderr);
+            continue;
+        }
+        if (!readable_file(*in, &input)) {
+            fprintf(stderr, "tam-glot: cannot read '%s': %s\n",
+                    *in, strerror(errno));
+            free(*in);
+            *in = NULL;
+            continue;
+        }
+        break;
+    }
+    for (;;) {
+        fputs("1 Text  2 Markdown  3 HTML  4 CSS  5 PDF\n", stderr);
+        char *choice = NULL;
+        enum answer answer = ask_line("Output format [1]: ", &choice);
+        if (answer != ANSWER_OK)
+            return stop_answer(answer);
+        static const Format menu[] = {TEXT, MARKDOWN, HTML, CSS, PDF};
+        *to = !*choice ? TEXT :
+              (choice[0] >= '1' && choice[0] <= '5' && !choice[1]) ?
+              menu[choice[0] - '1'] : format(choice);
+        free(choice);
+        if (output_format(*to))
+            break;
+        fputs("Choose 1-5 or txt, md, html, css, pdf.\n", stderr);
+    }
+    char *suggestion = suggest_name(*in, *to);
+    if (!suggestion) {
+        fputs("tam-glot: out of memory\n", stderr);
         return 1;
-    memcpy(suggestion, *in, stem);
-    snprintf(suggestion + stem, 8, ".%s", names[*to]);
-    fprintf(stderr, "Output file [%s]: ", suggestion);
-    *out = ask("");
-    if (!*out) {
-        free(suggestion);
-        return 2;
     }
-    if (!**out) {
-        free(*out);
-        *out = suggestion;
-    } else {
-        free(suggestion);
+    for (;;) {
+        fprintf(stderr, "Output file [%s]: ", suggestion);
+        enum answer answer = ask_line("", out);
+        if (answer != ANSWER_OK) {
+            free(suggestion);
+            return stop_answer(answer);
+        }
+        if (!**out) {
+            free(*out);
+            *out = strdup(suggestion);
+            if (!*out) {
+                free(suggestion);
+                fputs("tam-glot: out of memory\n", stderr);
+                return 1;
+            }
+        }
+        if (!strcmp(*out, "-")) {
+            if (*to == PDF && isatty(STDOUT_FILENO)) {
+                fputs("Choose a file for binary PDF output.\n", stderr);
+                free(*out);
+                *out = NULL;
+                continue;
+            }
+            break;
+        }
+        if (same_file(*out, &input)) {
+            fputs("Output must differ from the input.\n", stderr);
+            free(*out);
+            *out = NULL;
+            continue;
+        }
+        struct stat entry, dest;
+        bool exists = lstat(*out, &entry) == 0;
+        if (exists && stat(*out, &dest) == 0 && S_ISDIR(dest.st_mode)) {
+            fputs("Output is a directory.\n", stderr);
+            free(*out);
+            *out = NULL;
+            continue;
+        }
+        struct stat parent;
+        if (!parent_writable(*out, &parent)) {
+            fprintf(stderr, "tam-glot: cannot write '%s': %s\n",
+                    *out, strerror(errno));
+            free(*out);
+            *out = NULL;
+            continue;
+        }
+        bool replace = false;
+        if (exists) {
+            for (;;) {
+                char *reply = NULL;
+                enum answer confirm =
+                    ask_line("Output file exists. Overwrite? [y/N]: ", &reply);
+                if (confirm != ANSWER_OK) {
+                    free(reply);
+                    free(suggestion);
+                    return stop_answer(confirm);
+                }
+                if (!*reply || !strcasecmp(reply, "n") ||
+                    !strcasecmp(reply, "no")) {
+                    free(reply);
+                    break;
+                }
+                if (!strcasecmp(reply, "y") || !strcasecmp(reply, "yes")) {
+                    free(reply);
+                    replace = true;
+                    break;
+                }
+                free(reply);
+                fputs("Answer y or n.\n", stderr);
+            }
+            if (!replace) {
+                free(*out);
+                *out = NULL;
+                continue;
+            }
+        }
+        *force = replace;
+        break;
     }
-    if (*to == PDF && !strcmp(*out, "-") && isatty(STDOUT_FILENO)) {
-        fputs("tam-glot: choose a file for binary PDF output\n", stderr);
-        return 2;
-    }
+    free(suggestion);
+    *ready = true;
     return 0;
 }
 
@@ -154,19 +334,13 @@ static bool read_input(int fd, Buffer *b)
     return false;
 }
 
-static bool same_file(const char *path, const struct stat *input)
-{
-    struct stat dest;
-    return stat(path, &dest) == 0 && input->st_ino == dest.st_ino &&
-           input->st_dev == dest.st_dev;
-}
-
 static bool output_file(FILE *stage, const char *path, bool force,
                         const struct stat *input)
 {
     bool pipe = !strcmp(path, "-");
     int fd = STDOUT_FILENO;
     char *tmp = NULL;
+    int saved = 0;
     if (!pipe) {
         if (same_file(path, input)) {
             errno = EINVAL;
@@ -184,6 +358,16 @@ static bool output_file(FILE *stage, const char *path, bool force,
             free(tmp);
             return false;
         }
+        mode_t mask = umask(0);
+        umask(mask);
+        if (fchmod(fd, (mode_t)(0666 & ~mask)) < 0) {
+            saved = errno;
+            close(fd);
+            unlink(tmp);
+            free(tmp);
+            errno = saved;
+            return false;
+        }
     }
     rewind(stage);
     unsigned char buf[65536];
@@ -193,25 +377,43 @@ static bool output_file(FILE *stage, const char *path, bool force,
         if (!n)
             break;
         if (tam_write_all(fd, buf, n) < 0) {
+            saved = errno;
             ok = false;
             break;
         }
     }
-    if (ferror(stage) || interrupted)
+    if (ferror(stage)) {
+        if (!saved)
+            saved = EIO;
         ok = false;
+    }
+    if (interrupted) {
+        if (!saved)
+            saved = EINTR;
+        ok = false;
+    }
     if (!pipe) {
-        if (close(fd) < 0)
-            ok = false;
-        if (ok && same_file(path, input)) {
-            errno = EINVAL;
+        if (close(fd) < 0) {
+            if (!saved)
+                saved = errno;
             ok = false;
         }
-        if (ok)
-            ok = (force ? rename(tmp, path) : link(tmp, path)) == 0;
-        int saved = errno;
+        if (ok && same_file(path, input)) {
+            saved = EINVAL;
+            ok = false;
+        }
+        if (ok) {
+            int published = force ? rename(tmp, path) : link(tmp, path);
+            if (published != 0) {
+                saved = errno;
+                ok = false;
+            }
+        }
         unlink(tmp);
         free(tmp);
-        errno = saved;
+        errno = saved ? saved : (ok ? 0 : EIO);
+    } else if (!ok) {
+        errno = saved ? saved : EIO;
     }
     return ok;
 }
@@ -227,7 +429,9 @@ static int convert(const char *source, const char *dest, Format from, Format to,
     FILE *stage = NULL;
     int status = 1;
     if (in < 0 || fstat(in, &info) < 0 || !read_input(in, &bytes)) {
-        fprintf(stderr, "tam-glot: cannot read input: %s\n", strerror(errno));
+        if (!interrupted)
+            fprintf(stderr, "tam-glot: cannot read input: %s\n",
+                    strerror(errno));
         goto done;
     }
     Format actual = detect(&bytes);
@@ -253,7 +457,8 @@ static int convert(const char *source, const char *dest, Format from, Format to,
     ok = copy ? fwrite(bytes.data, 1, bytes.len, stage) == bytes.len :
                 render(&doc, to, stage, stylesheet);
     if (!ok || fflush(stage) || ferror(stage)) {
-        failure(&doc, "cannot render output");
+        if (!interrupted)
+            failure(&doc, "cannot render output");
         goto done;
     }
     if (strict && doc.warnings) {
@@ -262,12 +467,21 @@ static int convert(const char *source, const char *dest, Format from, Format to,
         goto done;
     }
     if (!output_file(stage, dest, force, &info)) {
-        fprintf(stderr, "tam-glot: cannot publish output: %s\n", strerror(errno));
+        if (!interrupted) {
+            int saved = errno;
+            if (saved == EEXIST)
+                fputs("tam-glot: destination exists; use --force\n", stderr);
+            else if (saved == EINVAL)
+                fputs("tam-glot: output must differ from the input\n", stderr);
+            else
+                fprintf(stderr, "tam-glot: cannot publish output: %s\n",
+                        strerror(saved));
+        }
         goto done;
     }
     status = 0;
 done:
-    if (doc.fatal)
+    if (doc.fatal && !interrupted)
         fprintf(stderr, "tam-glot: %s\n", doc.error);
     if (in >= 0 && !input_pipe)
         close(in);
@@ -295,6 +509,7 @@ int main(int argc, char **argv)
     sigemptyset(&action.sa_mask);
     sigaction(SIGINT, &action, NULL);
     sigaction(SIGTERM, &action, NULL);
+    sigaction(SIGHUP, &action, NULL);
     signal(SIGPIPE, SIG_IGN);
 
     Format from = UNKNOWN, to = UNKNOWN;
@@ -319,8 +534,9 @@ int main(int argc, char **argv)
         goto usage;
     if (argc == 1 && isatty(0) && isatty(1) && isatty(2)) {
         char *input = NULL, *output = NULL;
-        int status = wizard(&input, &output, &to);
-        if (!status)
+        bool ready = false;
+        int status = wizard(&input, &output, &to, &force, &ready);
+        if (!status && ready)
             status = convert(input, output, from, to, strict, force, NULL);
         free(input);
         free(output);

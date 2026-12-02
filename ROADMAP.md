@@ -3,10 +3,11 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.0 on `dev`.
-- **Progress:** Zero of three phases are complete. The first build passes
-  the 20-route fixture matrix and PTY checks. Its physical VT trial is
-  pending. The first follow-up is 0.1.1, terminal and pipeline reliability.
+- **Current version:** 0.1.1 on `dev`.
+- **Progress:** Zero of three phases are complete. The 20-route fixture
+  matrix, PTY checks and the 0.1.1 reliability work pass. Physical VT
+  trials of 0.1.0 and 0.1.1 are pending. The next step is 0.1.2, DOCX
+  package and inline content repair.
 - **Versioning:** The minor number identifies the phase. The patch
   number tracks the ordered milestones and fixes within it.
 
@@ -25,7 +26,7 @@ or a pipeline, preserving source content and layout where the target allows.
 | Version | Milestone | Status |
 | --- | --- | --- |
 | 0.1.0 | Build the C17 CLI, VT prompt, four readers, and five outputs. Verify the 20 routes and try the physical console. | In progress |
-| 0.1.1 | Make prompt cancellation, retries, pipe failures, and output conflicts predictable. Verify that failed conversion leaves named destinations intact. | Planned |
+| 0.1.1 | Make prompt cancellation, retries, pipe failures, and output conflicts predictable. Verify that failed conversion leaves named destinations intact. | In progress |
 | 0.1.2 | Repair DOCX inline text and package resolution. Cover namespace variants, whitespace, mixed runs, and embedded image order. | Planned |
 | 0.1.3 | Repair PDF page traversal, stream decoding, and text extraction on everyday PDFs. Verify hidden text and image-only pages. | Planned |
 | 0.1.4 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Planned |

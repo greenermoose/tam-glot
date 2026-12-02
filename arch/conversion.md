@@ -7,10 +7,24 @@ dimensions and each object's coordinates in points. Word uses flowing
 blocks and carries page boundaries and dimensions. Writers consume the
 same model, including safe link targets and raster assets.
 
-Output is staged before publication. The destination is created with an
-atomic no-replace link by default. A forced replacement uses a rename
-in the same directory. Standard output receives staged bytes only
-after conversion and strict-mode checks have succeeded.
+Output is staged before publication. A named destination is written to
+a temporary sibling in the same directory with the mode allowed by the
+caller's umask. It is published with an atomic no-replace link by
+default; a forced replacement uses a rename. A destination that is the
+input itself, including a hardlink, symlink or differently spelled
+path, is refused. The temporary sibling is removed after every attempt,
+so a failed, strict-rejected or interrupted conversion leaves an
+existing file unchanged. Standard output receives staged bytes only
+after conversion and strict-mode checks have succeeded, and diagnostics
+stay on standard error.
+
+The prompt validates each answer before moving on: an unreadable input,
+an unknown output format, a missing parent directory, a directory
+destination and an input alias are explained and asked again. An
+existing destination is confirmed with `Overwrite? [y/N]`. End-of-input
+cancels with status 0. An interrupt sets a flag observed by the read
+and write loops, exits with 128 plus the signal number and reports no
+error.
 
 ## Current fidelity
 

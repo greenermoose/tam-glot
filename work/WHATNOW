@@ -1,25 +1,35 @@
 WHATNOW
 
-Updated: 2026-12-01, with W2
+Updated: 2026-12-02, with W3
 
 STATE
 
-  On dev, 0.1.0 converts DOCX, PDF, PPT and PPTX to text, Markdown,
-  HTML, CSS and PDF. W1 covers the initial implementation and checks.
-  W2 specifies milestones for 0.1.x through 0.3.x in ROADMAP.md.
-  Ideas and upstream tradeoffs start at ideas/synthesis.md.
+  On dev, 0.1.1 converts DOCX, PDF, PPT and PPTX to text, Markdown,
+  HTML, CSS and PDF. The prompt re-asks after invalid answers, EOF
+  cancels with 0, signals exit 128+n quietly, and named output is
+  staged, mode follows the umask and publication is atomic. W1 covers
+  the implementation, W2 the milestone roadmap, W3 this reliability
+  slice. Ideas and upstream tradeoffs start at ideas/synthesis.md.
 
 NEXT
 
-  1. Record physical VT acceptance of the existing 0.1.0 build.
-  2. Start P01's 0.1.1 with PTY retry and cancellation coverage,
-     then verify conflict handling and staged output cleanup.
+  1. Record physical VT acceptance of 0.1.0 and 0.1.1: run the
+     no-argument prompt in a kernel console, convert a fixture to a
+     name with a space, and open the result as UTF-8 text.
+  2. Start P01's 0.1.2: repair DOCX main-part and relationship
+     resolution by namespace and part identity, then preserve inline
+     text, breaks, links and picture order. Tests run with
+     `make test`; add fixtures under tests/fixtures/.
 
 WAITING FOR FRED
 
-  Try the no-argument prompt on a physical Linux console.
+  Try the no-argument prompt on a physical Linux console and accept
+  W3's prompt behaviour, including a path with a space and one
+  beginning with a hyphen.
 
 WATCH OUT
 
   This is a development build. arch/conversion.md lists the current
   fidelity limits. Strict mode catches only losses the reader reports.
+  A signal can arrive between the prompt's pre-check and getline;
+  the PTY tests wait 0.15 s after the prompt before signalling.

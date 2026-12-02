@@ -1,0 +1,50 @@
+W3 TERMINAL AND PIPELINE RELIABILITY
+
+Date: 2026-12-02
+AI harness: opencode 2.4.3
+AI model: big-pickle
+Commits: the commit containing this record.
+Continues: W2
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-glot."
+  Fred: "Approved. Proceed."
+
+DONE
+
+  - Rewrote the prompt to re-ask after an invalid path, unknown
+    format, impossible destination or an answer other than y/n.
+    Inputs are checked for existence, readability and directory, and
+    PDF-to-terminal output is refused. A PDF-to-PDF default is now
+    <stem>-out.pdf instead of <stem>.pdf.pdf.
+  - An existing destination in the prompt asks "Overwrite? [y/N]"
+    and sets force only on yes. EOF cancels with 0 and one newline.
+    SIGINT, SIGTERM and SIGHUP set the existing interrupt flag and
+    exit 128+signal; read, render and publish paths no longer print
+    "Interrupted system call" or a publish error after a signal.
+  - Published files now take 0666 masked by the umask. A publish
+    error keeps its first errno past cleanup, and EEXIST and EINVAL
+    get their own messages. B1 records the old 0600 mode.
+  - Extended tests/check.sh with stdout purity, input and destination
+    failures, strict/malformed preservation, symlink, hardlink, ./
+    and stdin aliases, umask modes, spaces, a leading-hyphen operand
+    and an eight-writer race with one winner. Added tests/pipeline.py
+    for a closed consumer and signals during a blocked conversion,
+    and rewrote tests/terminal.py for correction, EOF, interrupts,
+    overwrite answers, PDF defaults and odd paths.
+  - Recorded the contract in README, keys/keybindings.md and
+    arch/conversion.md; bumped VERSION to 0.1.1.
+
+FAILED
+
+  - Under the sanitizer build a SIGINT sent the instant the prompt
+    appeared could arrive before getline and leave the prompt blocked.
+    ask_line now checks the flag first, and the PTY tests pause 0.15 s
+    after the prompt before signalling.
+
+HANDOFF
+
+  make test and make sanitize pass. Fred still tries the prompt,
+  ideally on a physical VT, then 0.1.2 repairs DOCX package and
+  inline content handling.
