@@ -195,7 +195,7 @@ if command -v pdftotext >/dev/null && command -v pdfinfo >/dev/null; then
     grep -Eq 'Second slide' "$tmp/deckxtext"
     pdfinfo "$tmp/deck.ppt.pdf" | grep -Eq '^Pages:[[:space:]]+2$'
 fi
-python3 "$here/pdf-fixtures.py" "$tmp"
+"${LUAJIT:-luajit}" "$here/pdf-fixtures.lua" "$tmp"
 "$glot" "$tmp/xref.pdf" >"$tmp/xref.txt"
 printf 'First line\nSecond line\n' >"$tmp/expected"
 cmp "$tmp/xref.txt" "$tmp/expected"

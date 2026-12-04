@@ -1,8 +1,12 @@
 WHATNOW
 
-Updated: 2026-12-02, with W3
+Updated: 2026-12-04, with W4
 
 STATE
+
+  Ported PDF fixture generation to LuaJIT and native zlib.
+  Both PDFs matched byte for byte. The conversion suite passed.
+  The terminal and pipeline drivers still use Python.
 
   On dev, 0.1.1 converts DOCX, PDF, PPT and PPTX to text, Markdown,
   HTML, CSS and PDF. The prompt re-asks after invalid answers, EOF

@@ -17,6 +17,7 @@ BUILD
   PREFIX and LIBTAM_PREFIX default to ~/.local. Choose LIBTAM_PREFIX
   if libtam was installed elsewhere. The executable uses libc and
   statically linked libtam. Bundled codecs and fonts build offline.
+  The PDF fixture tests use LuaJIT and system zlib.
 
 
 USE
