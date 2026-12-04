@@ -17,7 +17,7 @@ DONE
 
   Ported PDF fixture generation to LuaJIT and native zlib.
   Both PDFs matched byte for byte. The conversion suite passed.
-  The terminal and pipeline drivers still use Python.
+  Ported terminal and pipeline tests. The complete suite passed.
 
 HANDOFF
 

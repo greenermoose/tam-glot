@@ -208,6 +208,6 @@ test ! -s "$tmp/empty"
 grep -q 'no extractable text' "$tmp/err"
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
-python3 "$here/terminal.py" "$glot" "$fixtures" "$tmp"
-python3 "$here/pipeline.py" "$glot" "$fixtures" "$tmp"
+"${LUAJIT:-luajit}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
+"${LUAJIT:-luajit}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
 printf '%s\n' 'Conversion matrix, CLI and pipeline checks passed'
