@@ -1,8 +1,12 @@
 WHATNOW
 
-Updated: 2026-12-04, with W4
+Updated: 2026-12-17, with W5
 
 STATE
+
+  Ported Makefile, tests/check.sh, tests/{pipeline,terminal}.lua, and
+  vendored tam_test from LuaJIT to Lua 5.5 (W5); make test passes under
+  both stock /usr/bin/lua 5.5.1 and tam-moon 0.7.0 (default: lua).
 
   Ported PDF fixture generation to LuaJIT and native zlib.
   Both PDFs matched byte for byte. The conversion suite passed.

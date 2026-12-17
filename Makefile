@@ -1,4 +1,4 @@
-LUAJIT ?= luajit
+LUA ?= lua
 PREFIX ?= $(HOME)/.local
 LIBTAM_PREFIX ?= $(HOME)/.local
 B ?= build
@@ -23,7 +23,7 @@ $(B)/%.o: %.c VERSION
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 test: all
-	LUAJIT="$(LUAJIT)" sh tests/check.sh $(B)/tam-glot
+	LUA="$(LUA)" sh tests/check.sh $(B)/tam-glot
 
 sanitize:
 	$(MAKE) B=build/sanitize CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie' LDFLAGS='-fsanitize=address,undefined -no-pie' test

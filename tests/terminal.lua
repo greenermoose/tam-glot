@@ -12,7 +12,7 @@ int fcntl(int fd, int command, ...);
 ]]
 local C = ffi.C
 
-local binary, fixtures, work = unpack(arg)
+local binary, fixtures, work = table.unpack(arg)
 local word, pages = fixtures .. "/word.docx", fixtures .. "/pages.pdf"
 
 local function session(term, exercise)

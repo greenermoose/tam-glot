@@ -195,7 +195,7 @@ if command -v pdftotext >/dev/null && command -v pdfinfo >/dev/null; then
     grep -Eq 'Second slide' "$tmp/deckxtext"
     pdfinfo "$tmp/deck.ppt.pdf" | grep -Eq '^Pages:[[:space:]]+2$'
 fi
-"${LUAJIT:-luajit}" "$here/pdf-fixtures.lua" "$tmp"
+"${LUA:-lua}" "$here/pdf-fixtures.lua" "$tmp"
 "$glot" "$tmp/xref.pdf" >"$tmp/xref.txt"
 printf 'First line\nSecond line\n' >"$tmp/expected"
 cmp "$tmp/xref.txt" "$tmp/expected"
@@ -208,6 +208,6 @@ test ! -s "$tmp/empty"
 grep -q 'no extractable text' "$tmp/err"
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
-"${LUAJIT:-luajit}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
-"${LUAJIT:-luajit}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
+"${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
+"${LUA:-lua}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
 printf '%s\n' 'Conversion matrix, CLI and pipeline checks passed'

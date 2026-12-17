@@ -6,7 +6,7 @@ local ffi = require("ffi")
 local P = require("tam_test.process")
 ffi.cdef("int pipe(int fds[2]);")
 local C = ffi.C
-local binary, fixtures, work = unpack(arg)
+local binary, fixtures, work = table.unpack(arg)
 
 local function temps()
     local found = P.run({ "find", work, "-maxdepth", "1", "-name", ".tam-glot-*" })
