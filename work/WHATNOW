@@ -1,8 +1,11 @@
 WHATNOW
 
-Updated: 2026-12-18, with W6
+Updated: 2026-12-25, with W7
 
 STATE
+
+  W7 waits for tam-glot to read stdin before sending SIGINT or SIGTERM.
+  Both signal tests keep the pipe open until the child exits.
 
   Adopted tam-idol 1.8.1 standard (W6): added tools/make-timer.lua and
   wired Makefile targets to the 1.8.0 Make script timing standard.

@@ -1,0 +1,27 @@
+W7 SIGNAL TEST READINESS
+
+Date: 2026-12-25
+AI harness: codex 0.180.0
+AI model: gpt-6.3-astra
+Commits: This commit
+
+GUIDANCE
+
+  Fred: "Replace two 300 ms fixed waits in tam-glot signal tests with
+  readiness checks, potentially saving 600 ms per run."
+
+DONE
+
+  - Prime stdin with one byte and poll until the child consumes it.
+    The handlers are installed by then. Bound the wait to ten seconds.
+  - The pipeline test averaged 630 ms over three runs before the change
+    and 16.5 ms over 100 runs after it. All passed.
+  - make test passed with lua and tam-moon.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  Physical console acceptance and the DOCX work remain in WHATNOW.

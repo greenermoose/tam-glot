@@ -4,7 +4,10 @@ package.path = directory .. "/vendor/?.lua"
 
 local ffi = require("ffi")
 local P = require("tam_test.process")
-ffi.cdef("int pipe(int fds[2]);")
+ffi.cdef[[
+int pipe(int fds[2]);
+long write(int fd, const void *data, unsigned long size);
+]]
 local C = ffi.C
 local binary, fixtures, work = table.unpack(arg)
 
@@ -32,22 +35,36 @@ local function closed_consumer()
     temps()
 end
 
+local function wait_for_stdin_read(child, reader)
+    local fds = ffi.new("struct tam_test_pollfd[1]")
+    fds[0].fd, fds[0].events = reader, 1 -- POLLIN
+    local deadline = P.now() + 10
+    while child:poll() == nil and P.now() < deadline do
+        local pending = C.tam_test_poll(fds, 1, 0)
+        if pending == 0 then return true end
+        if pending < 0 then break end
+        P.sleep(0.001)
+    end
+    return false
+end
+
 local function interrupted(signal)
     local dest = work .. ("/signal-%d.txt"):format(signal)
     P.write(dest, "keep\n")
     local reader, writer = pipe()
+    -- Only tam-glot reads this byte, after installing its signal handlers.
+    assert(C.write(writer, "x", 1) == 1, "could not prime stdin")
     local ok, child = pcall(P.spawn,
         { "/bin/sh", "-c", ("exec \"$@\" <&%d %d>&- >/dev/null"):format(reader, writer),
             "_", binary, "-o", dest, "-" })
+    local ready = ok and wait_for_stdin_read(child, reader)
     C.close(reader)
     if not ok then C.close(writer); error(child, 0) end
-    P.sleep(0.3)
-    child:signal(signal)
-    local deadline = P.now() + 10
-    while child:poll() == nil and P.now() < deadline do P.sleep(0.005) end
-    local exited = child:poll() ~= nil
+    if ready then child:signal(signal) end
+    local exited = ready and child:wait(P.now() + 10) ~= nil
     C.close(writer)
     local result = child:finish()
+    assert(ready, "tam-glot did not consume stdin: " .. result.stderr)
     assert(exited and result.code == 128 + signal, result.stderr)
     assert(P.read(dest) == "keep\n")
     assert(not result.stderr:find("Interrupted system call", 1, true), result.stderr)
