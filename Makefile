@@ -44,7 +44,9 @@ _all:
 $(B)/tam-glot: $(OBJECTS) $(TAM)
 	$(CC) $(LDFLAGS) -o $@ $(OBJECTS) $(TAM)
 
-$(B)/%.o: %.c VERSION
+$(B)/src/main.o: VERSION
+
+$(B)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 

@@ -1,8 +1,11 @@
 WHATNOW
 
-Updated: 2026-12-25, with W7
+Updated: 2026-12-27, with W8
 
 STATE
+
+  0.1.2 on dev (W8): a version change recompiles one file. The program is
+  unchanged. DOCX repair is next and needs a new number.
 
   W7 waits for tam-glot to read stdin before sending SIGINT or SIGTERM.
   Both signal tests keep the pipe open until the child exits.

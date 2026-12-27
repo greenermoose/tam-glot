@@ -3,11 +3,12 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.1 on `dev`.
+- **Current version:** 0.1.2 on `dev`.
 - **Progress:** Zero of three phases are complete. The 20-route fixture
   matrix, PTY checks and the 0.1.1 reliability work pass. Physical VT
-  trials of 0.1.0 and 0.1.1 are pending. The next step is 0.1.2, DOCX
-  package and inline content repair.
+  trials of 0.1.0 and 0.1.1 are pending. 0.1.2 only
+  shortens rebuilds. The next step is DOCX package and inline content
+  repair, so the planned rows from 0.1.2 on need new numbers.
 - **Versioning:** The minor number identifies the phase. The patch
   number tracks the ordered milestones and fixes within it.
 
