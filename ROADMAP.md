@@ -3,12 +3,13 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.2 on `dev`.
+- **Current version:** 0.1.3 on `dev`.
 - **Progress:** Zero of three phases are complete. The 20-route fixture
-  matrix, PTY checks and the 0.1.1 reliability work pass. Physical VT
-  trials of 0.1.0 and 0.1.1 are pending. 0.1.2 only
-  shortens rebuilds. The next step is DOCX package and inline content
-  repair, so the planned rows from 0.1.2 on need new numbers.
+  matrix, PTY checks, 0.1.1 reliability work, and 0.1.3 DOCX package
+  and inline content repair pass. Physical VT trials of 0.1.0 and 0.1.1
+  are pending. 0.1.2 shortened rebuilds (W8), so the planned rows from
+  0.1.3 on were renumbered. The next agent step is 0.1.4 PDF reading
+  repair.
 - **Versioning:** The minor number identifies the phase. The patch
   number tracks the ordered milestones and fixes within it.
 
@@ -16,7 +17,7 @@ or a pipeline, preserving source content and layout where the target allows.
 
 | Phase | Versions | Goal | Plan | Status |
 | --- | --- | --- | --- | --- |
-| PH01 | 0.1.0–0.1.5 | Verify the first matrix and fix losses in the existing format and CLI contract | [P01](plans/P01-conversion.md) | In progress |
+| PH01 | 0.1.0–0.1.6 | Verify the first matrix and fix losses in the existing format and CLI contract | [P01](plans/P01-conversion.md) | In progress |
 | PH02 | 0.2.0–0.2.5 | Make section, table, list, slide, and PDF reading structure available to the writers | [P02](plans/P02-fidelity.md) | Planned |
 | PH03 | 0.3.0–0.3.5 | Improve pagination, drawing placement, and typography with measured visual comparisons | [P03](plans/P03-layout.md) | Planned |
 
@@ -28,10 +29,11 @@ or a pipeline, preserving source content and layout where the target allows.
 | --- | --- | --- |
 | 0.1.0 | Build the C17 CLI, VT prompt, four readers, and five outputs. Verify the 20 routes and try the physical console. | In progress |
 | 0.1.1 | Make prompt cancellation, retries, pipe failures, and output conflicts predictable. Verify that failed conversion leaves named destinations intact. | In progress |
-| 0.1.2 | Repair DOCX inline text and package resolution. Cover namespace variants, whitespace, mixed runs, and embedded image order. | Planned |
-| 0.1.3 | Repair PDF page traversal, stream decoding, and text extraction on everyday PDFs. Verify hidden text and image-only pages. | Planned |
-| 0.1.4 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Planned |
-| 0.1.5 | Verify bounded parsing and consistent loss reporting across the matrix. Confirm offline builds, install, and cleanup. | Planned |
+| 0.1.2 | Shorten rebuilds after version bumps by recompiling only the versioned object (W8). | Done |
+| 0.1.3 | Repair DOCX inline text and package resolution. Cover namespace variants, whitespace, mixed runs, and embedded image order (W9). | Done |
+| 0.1.4 | Repair PDF page traversal, stream decoding, and text extraction on everyday PDFs. Verify hidden text and image-only pages. | Planned |
+| 0.1.5 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Planned |
+| 0.1.6 | Verify bounded parsing and consistent loss reporting across the matrix. Confirm offline builds, install, and cleanup. | Planned |
 
 ### Phase PH02: Document structure (0.2.x) — [P02](plans/P02-fidelity.md)
 

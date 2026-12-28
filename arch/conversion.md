@@ -28,12 +28,16 @@ error.
 
 ## Current fidelity
 
-- DOCX resolves the main part, style ancestry and package references.
-  It retains paragraph and run styling, simple lists, table text and
-  column spans, embedded PNG/JPEG, and related header, footer and note
-  text. Section flow, vertical merges, floating text, and inline image
-  placement are approximate. Headers, footers and note definitions are
-  collected in document order around the body.
+- DOCX resolves the main part and relationships by Strict or
+  Transitional OOXML namespace and part identity, including relocated
+  parts and relative package targets. It retains paragraph and run
+  styling, `xml:space="preserve"` whitespace, tabs, line breaks,
+  explicit page breaks, inline picture order, simple lists, table text
+  and column spans, embedded PNG/JPEG, and referenced header, footer
+  and note text. Unreferenced parts, external media, and unsafe links
+  are kept inert. Section flow, vertical merges, and floating text
+  remain approximate. Headers, footers and referenced notes are
+  collected around the body.
 - PPT follows the current edit and persist directories and draws simple
   positioned shapes and PNG/JPEG pictures. Text may come from the
   shape or an outline reference. Master styles, rich run styling,

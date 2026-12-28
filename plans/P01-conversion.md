@@ -1,7 +1,8 @@
 # P01 First conversion matrix
 
-Status — In progress on 0.1.1. The automated baseline and the reliability
-slice passed. Physical kernel VT acceptance of both versions is pending.
+Status — In progress on 0.1.3. The automated baseline, reliability slice,
+rebuild optimization (0.1.2), and DOCX package/inline repair (0.1.3)
+passed. Physical kernel VT acceptance of 0.1.0 and 0.1.1 is pending.
 
 ## Goal
 
@@ -46,7 +47,13 @@ phase with a known baseline for PH02's document structure work.
   an existing file's contents and leaves no temporary sibling. A pipe
   closed by its consumer returns promptly.
 
-### 0.1.2 — Repair Word package and inline content handling
+### 0.1.2 — Shorten version rebuilds
+
+- Recompile only `src/main.o` when `VERSION` changes.
+- **Automated evidence recorded in W8.** `make all`, `make test`, and
+  `make sanitize` passed.
+
+### 0.1.3 — Repair Word package and inline content handling
 
 - Resolve the main part and its relationships by namespace and part
   identity. Handle valid Strict and Transitional namespace spellings,
@@ -54,13 +61,21 @@ phase with a known baseline for PH02's document structure work.
 - Preserve the sequence of text, tabs, line breaks, emphasis, links and
   inline pictures. Repair explicit breaks inside paragraphs. Keep
   prohibited external media and unsafe link destinations inert.
+- **Automated evidence recorded in W9.** `tests/docx-fixtures.lua` and
+  `tests/check.sh` verify Transitional vs. Strict namespace and
+  relocated-part equivalence (byte-identical TXT, MD, HTML, CSS),
+  exclusion of unreferenced main/header/footnote parts and foreign
+  namespaces, exact inline picture and explicit page break order in HTML
+  and generated PDF, `xml:space="preserve"` whitespace handling, and
+  inert external media/unsafe links (including `--strict` exit 3).
+  `make test`, `make sanitize`, and `make LUA=/usr/bin/lua test` passed.
 - **Accept when** two equivalent packages using different prefixes and
   locations produce the same semantic output. A fixture with text on
   both sides of a picture and of an explicit page break preserves that
   order in HTML and the generated PDF. An unreferenced part contributes
   no content.
 
-### 0.1.3 — Repair PDF reading on everyday files
+### 0.1.4 — Repair PDF reading on everyday files
 
 - Verify classic and streamed cross-references, object streams and a
   revised incremental save. Correct content stream array handling and
@@ -75,7 +90,7 @@ phase with a known baseline for PH02's document structure work.
   an independent reader. PDF identity output is byte-identical on
   accepted inputs. Text output for a scan with no text fails cleanly.
 
-### 0.1.4 — Repair slide selection and picture placement
+### 0.1.5 — Repair slide selection and picture placement
 
 - In binary PPT, follow active persist and outline references without
   duplicating title text. Cover both CFB sector sizes used by the
@@ -89,7 +104,7 @@ phase with a known baseline for PH02's document structure work.
   visible slide count and text order. Compare three known anchors and
   both canvas dimensions in each format, within 1 pt in simple fixtures.
 
-### 0.1.5 — Close the reliability phase
+### 0.1.6 — Close the reliability phase
 
 - Extend failure tests to truncated ZIP/XML, invalid compound-file
   sector chains, cyclic references, and input or decoded data that

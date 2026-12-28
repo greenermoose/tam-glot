@@ -7,9 +7,23 @@
 #include <string.h>
 #include <strings.h>
 
+#define NS_XML     "http://www.w3.org/XML/1998/namespace"
+#define NS_PKG_REL "http://schemas.openxmlformats.org/package/2006/relationships"
+#define NS_REL_T   "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+#define NS_REL_S   "http://purl.oclc.org/ooxml/officeDocument/relationships"
+#define NS_WML_T   "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+#define NS_WML_S   "http://purl.oclc.org/ooxml/wordprocessingml/main"
+#define NS_PML_T   "http://schemas.openxmlformats.org/presentationml/2006/main"
+#define NS_PML_S   "http://purl.oclc.org/ooxml/presentationml/main"
+#define NS_DML_T   "http://schemas.openxmlformats.org/drawingml/2006/main"
+#define NS_DML_S   "http://purl.oclc.org/ooxml/drawingml/main"
+#define NS_WP_T    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+#define NS_WP_S    "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing"
+
 typedef struct Attr {
     struct Attr *next;
     char *name;
+    const char *ns;
     Buffer value;
 } Attr;
 
@@ -17,8 +31,17 @@ typedef struct Node {
     struct Node *next, *child, *tail;
     Attr *attrs;
     char *name;
+    const char *ns;
     Buffer text;
 } Node;
+
+typedef bool (*NsPred)(const char *ns);
+
+typedef struct NsBind {
+    const struct NsBind *prev;
+    const char *prefix;
+    const char *uri;
+} NsBind;
 
 static void tree_free(Node *n)
 {
@@ -45,9 +68,59 @@ static const char *local(const char *name)
     return colon ? colon + 1 : name;
 }
 
+static bool ns_wml(const char *ns)
+{
+    return ns && (!strcmp(ns, NS_WML_T) || !strcmp(ns, NS_WML_S));
+}
+
+static bool ns_pml(const char *ns)
+{
+    return ns && (!strcmp(ns, NS_PML_T) || !strcmp(ns, NS_PML_S));
+}
+
+static bool ns_dml(const char *ns)
+{
+    return ns && (!strcmp(ns, NS_DML_T) || !strcmp(ns, NS_DML_S));
+}
+
+static bool ns_wp(const char *ns)
+{
+    return ns && (!strcmp(ns, NS_WP_T) || !strcmp(ns, NS_WP_S));
+}
+
+static bool ns_rel_attr(const char *ns)
+{
+    return ns && (!strcmp(ns, NS_REL_T) || !strcmp(ns, NS_REL_S));
+}
+
+static bool ns_pkg_rel(const char *ns)
+{
+    return ns && !strcmp(ns, NS_PKG_REL);
+}
+
+static bool ns_xml(const char *ns)
+{
+    return ns && !strcmp(ns, NS_XML);
+}
+
+static bool ns_none(const char *ns)
+{
+    return ns && !*ns;
+}
+
 static bool is(const Node *n, const char *name)
 {
     return n && !strcmp(local(n->name), name);
+}
+
+static bool is_ns(const Node *n, NsPred pred, const char *name)
+{
+    return n && pred(n->ns) && !strcmp(local(n->name), name);
+}
+
+static bool is_w(const Node *n, const char *name)
+{
+    return is_ns(n, ns_wml, name);
 }
 
 static Node *child(const Node *n, const char *name)
@@ -58,12 +131,53 @@ static Node *child(const Node *n, const char *name)
     return NULL;
 }
 
+static Node *child_ns(const Node *n, NsPred pred, const char *name)
+{
+    for (Node *p = n ? n->child : NULL; p; p = p->next)
+        if (is_ns(p, pred, name))
+            return p;
+    return NULL;
+}
+
+static Node *w_child(const Node *n, const char *name)
+{
+    return child_ns(n, ns_wml, name);
+}
+
 static const char *attr(const Node *n, const char *name)
 {
     for (Attr *a = n ? n->attrs : NULL; a; a = a->next)
-        if (!strcmp(local(a->name), name))
+        if (a->ns && !strcmp(local(a->name), name))
             return a->value.data ? (const char *)a->value.data : "";
     return NULL;
+}
+
+static const char *attr_ns(const Node *n, NsPred pred, const char *name)
+{
+    for (Attr *a = n ? n->attrs : NULL; a; a = a->next)
+        if (pred(a->ns) && !strcmp(local(a->name), name))
+            return a->value.data ? (const char *)a->value.data : "";
+    return NULL;
+}
+
+static const char *w_attr(const Node *n, const char *name)
+{
+    return attr_ns(n, ns_wml, name);
+}
+
+static const char *w_val(const Node *n)
+{
+    return w_attr(n, "val");
+}
+
+static const char *r_attr(const Node *n, const char *name)
+{
+    return attr_ns(n, ns_rel_attr, name);
+}
+
+static const char *plain_attr(const Node *n, const char *name)
+{
+    return attr_ns(n, ns_none, name);
 }
 
 static const char *val(const Node *n)
@@ -74,6 +188,57 @@ static const char *val(const Node *n)
 static const char *text(const Node *n)
 {
     return n && n->text.data ? (const char *)n->text.data : "";
+}
+
+static const char *lookup_ns(const NsBind *scope, const char *prefix, size_t plen)
+{
+    if (plen == 3 && !memcmp(prefix, "xml", 3))
+        return NS_XML;
+    for (; scope; scope = scope->prev)
+        if (strlen(scope->prefix) == plen && !memcmp(scope->prefix, prefix, plen))
+            return scope->uri;
+    return plen ? NULL : "";
+}
+
+static bool resolve_ns(Node *n, const NsBind *parent)
+{
+    for (; n; n = n->next) {
+        size_t count = 0;
+        for (Attr *a = n->attrs; a; a = a->next)
+            if (!strcmp(a->name, "xmlns") || !strncmp(a->name, "xmlns:", 6))
+                ++count;
+        NsBind *binds = count ? malloc(count * sizeof *binds) : NULL;
+        if (count && !binds)
+            return false;
+        const NsBind *scope = parent;
+        size_t idx = 0;
+        for (Attr *a = n->attrs; a; a = a->next) {
+            const char *v = a->value.data ? (const char *)a->value.data : "";
+            if (!strcmp(a->name, "xmlns")) {
+                binds[idx] = (NsBind){scope, "", v};
+                scope = &binds[idx++];
+            } else if (!strncmp(a->name, "xmlns:", 6)) {
+                binds[idx] = (NsBind){scope, a->name + 6, v};
+                scope = &binds[idx++];
+            }
+        }
+        const char *colon = strchr(n->name, ':');
+        n->ns = colon ? lookup_ns(scope, n->name, (size_t)(colon - n->name))
+                      : lookup_ns(scope, "", 0);
+        for (Attr *a = n->attrs; a; a = a->next) {
+            if (!strcmp(a->name, "xmlns") || !strncmp(a->name, "xmlns:", 6)) {
+                a->ns = NULL;
+                continue;
+            }
+            const char *ac = strchr(a->name, ':');
+            a->ns = ac ? lookup_ns(scope, a->name, (size_t)(ac - a->name)) : "";
+        }
+        bool ok = resolve_ns(n->child, scope);
+        free(binds);
+        if (!ok)
+            return false;
+    }
+    return true;
 }
 
 static Node *parse_xml(Buffer bytes)
@@ -135,7 +300,7 @@ static Node *parse_xml(Buffer bytes)
                 goto invalid;
         }
     }
-    if (yxml_eof(&x) == YXML_OK && !depth)
+    if (yxml_eof(&x) == YXML_OK && !depth && resolve_ns(root, NULL))
         return root;
 invalid:
     tree_free(root);
@@ -149,11 +314,14 @@ typedef struct {
     size_t extracted;
     Node *styles, *rels, *numbering;
     char part[512];
+    bool page_break;
 } Word;
 
 static bool entry(Word *w, const char *name, Buffer *data)
 {
     int index = mz_zip_reader_locate_file(&w->zip, name, NULL, MZ_ZIP_FLAG_CASE_SENSITIVE);
+    if (index < 0)
+        index = mz_zip_reader_locate_file(&w->zip, name, NULL, 0);
     if (index < 0)
         return false;
     mz_zip_archive_file_stat stat;
@@ -186,13 +354,33 @@ static Node *xml(Word *w, const char *name)
     return out;
 }
 
+static bool rel_type_is(const char *value, const char *type)
+{
+    static const char *bases[] = {NS_REL_T "/", NS_REL_S "/"};
+    if (!value || !type)
+        return false;
+    for (size_t i = 0; i < 2; ++i) {
+        size_t blen = strlen(bases[i]);
+        if (!strncmp(value, bases[i], blen) && !strcmp(value + blen, type))
+            return true;
+    }
+    return false;
+}
+
 static Node *rel(Node *rels, const char *id, const char *type)
 {
-    for (Node *n = rels ? rels->child : NULL; n; n = n->next) {
-        const char *value = attr(n, id ? "Id" : "Type");
-        const char *slash = value && type ? strrchr(value, '/') : NULL;
-        if ((id && value && !strcmp(id, value)) ||
-            (slash && !strcmp(type, slash + 1)))
+    if (!is_ns(rels, ns_pkg_rel, "Relationships"))
+        return NULL;
+    for (Node *n = rels->child; n; n = n->next) {
+        if (!is_ns(n, ns_pkg_rel, "Relationship"))
+            continue;
+        const char *rid = plain_attr(n, "Id");
+        const char *rtype = plain_attr(n, "Type");
+        if (id && (!rid || strcmp(id, rid)))
+            continue;
+        if (type && !rel_type_is(rtype, type))
+            continue;
+        if (id || type)
             return n;
     }
     return NULL;
@@ -200,9 +388,9 @@ static Node *rel(Node *rels, const char *id, const char *type)
 
 static bool part_path(char path[512], const char *base, const Node *relationship)
 {
-    const char *s = attr(relationship, "Target");
-    const char *mode = attr(relationship, "TargetMode");
-    if (!s || !*s || (mode && !strcmp(mode, "External")) || strchr(s, '\\') ||
+    const char *s = plain_attr(relationship, "Target");
+    const char *mode = plain_attr(relationship, "TargetMode");
+    if (!s || !*s || (mode && strcmp(mode, "Internal")) || strchr(s, '\\') ||
         strchr(s, ':') || strchr(s, '?') || strchr(s, '#'))
         return false;
     if (*s == '/') {
@@ -248,8 +436,10 @@ static Node *related(Word *w, const char *type)
 
 static Node *style(Node *styles, const char *id)
 {
-    for (Node *n = styles ? styles->child : NULL; n; n = n->next) {
-        const char *named = attr(n, "styleId");
+    if (!is_w(styles, "styles"))
+        return NULL;
+    for (Node *n = styles->child; n; n = n->next) {
+        const char *named = is_w(n, "style") ? w_attr(n, "styleId") : NULL;
         if (id && named && !strcmp(id, named))
             return n;
     }
@@ -258,7 +448,7 @@ static Node *style(Node *styles, const char *id)
 
 static bool on(Node *n)
 {
-    const char *s = val(n);
+    const char *s = w_val(n);
     return !s || (strcmp(s, "0") && strcmp(s, "false") &&
                   strcmp(s, "none") && strcmp(s, "off"));
 }
@@ -267,17 +457,17 @@ static void run_style(Block *b, Node *p)
 {
     const char *names[] = {"b", "i", "u"};
     for (unsigned i = 0; i < 3; ++i) {
-        Node *flag = child(p, names[i]);
+        Node *flag = w_child(p, names[i]);
         if (flag)
             b->style = on(flag) ? b->style | (1u << i) : b->style & ~(1u << i);
     }
-    const char *size = val(child(p, "sz"));
+    const char *size = w_val(w_child(p, "sz"));
     if (size) {
         long n = strtol(size, NULL, 10);
         if (n > 0 && n < 500)
             b->size = (double)n / 2;
     }
-    const char *color = val(child(p, "color"));
+    const char *color = w_val(w_child(p, "color"));
     if (color && strlen(color) == 6 && strspn(color, "0123456789abcdefABCDEF") == 6) {
         b->color = (unsigned)strtoul(color, NULL, 16);
         b->has_color = true;
@@ -288,8 +478,8 @@ static void inherited(Word *w, Block *b, Node *s, unsigned depth)
 {
     if (!s || depth == 32)
         return;
-    inherited(w, b, style(w->styles, val(child(s, "basedOn"))), depth + 1);
-    run_style(b, child(s, "rPr"));
+    inherited(w, b, style(w->styles, w_val(w_child(s, "basedOn"))), depth + 1);
+    run_style(b, w_child(s, "rPr"));
 }
 
 static Node *descendant(Node *n, const char *name)
@@ -304,11 +494,35 @@ static Node *descendant(Node *n, const char *name)
     return NULL;
 }
 
+static Node *descendant_ns(Node *n, NsPred pred, const char *name)
+{
+    for (; n; n = n->next) {
+        if (is_ns(n, pred, name))
+            return n;
+        Node *p = descendant_ns(n->child, pred, name);
+        if (p)
+            return p;
+    }
+    return NULL;
+}
+
+static Block *word_block(Word *w, Kind kind)
+{
+    if (w->page_break && w->page->len > 0) {
+        w->page = page_add(w->doc, w->page->width, w->page->height, false);
+        if (!w->page)
+            return NULL;
+        w->page_break = false;
+    }
+    return block_add(w->doc, w->page, kind);
+}
+
 static bool image(Word *w, Node *n)
 {
-    const char *id = attr(descendant(n->child, "blip"), "embed");
+    Node *blip = descendant_ns(n->child, ns_dml, "blip");
+    const char *id = r_attr(blip, "embed");
     char path[512];
-    if (!id || !part_path(path, w->part, rel(w->rels, id, NULL))) {
+    if (!id || !part_path(path, w->part, rel(w->rels, id, "image"))) {
         loss(w->doc, "Office drawing or external image skipped");
         return true;
     }
@@ -326,22 +540,92 @@ static bool image(Word *w, Node *n)
         loss(w->doc, "Office image format is unsupported");
         return true;
     }
-    Block *b = block_add(w->doc, w->page, PICTURE);
+    Block *b = word_block(w, PICTURE);
     if (!b) {
         free(data.data);
         return false;
     }
     b->image = data;
     b->mime = mime;
-    Node *props = descendant(n->child, "docPr");
-    Node *extent = descendant(n->child, "extent");
-    const char *cx = attr(extent, "cx"), *cy = attr(extent, "cy");
+    Node *props = descendant_ns(n->child, ns_wp, "docPr");
+    Node *extent = descendant_ns(n->child, ns_wp, "extent");
+    const char *cx = plain_attr(extent, "cx"), *cy = plain_attr(extent, "cy");
     if (cx && cy) {
         b->w = strtol(cx, NULL, 10) / 12700.0;
         b->h = strtol(cy, NULL, 10) / 12700.0;
     }
-    const char *alt = attr(props, "descr");
+    const char *alt = plain_attr(props, "descr");
     return !alt || puts_buf(&b->text, alt);
+}
+
+static bool space_preserved(const Node *n, bool inherited_preserve)
+{
+    const char *sp = attr_ns(n, ns_xml, "space");
+    if (sp)
+        return !strcmp(sp, "preserve");
+    return inherited_preserve;
+}
+
+static bool is_xml_ws(unsigned char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool append_word_text(Buffer *b, const char *s, bool preserve)
+{
+    size_t len = strlen(s);
+    if (!preserve) {
+        while (len && is_xml_ws((unsigned char)*s)) {
+            ++s;
+            --len;
+        }
+        while (len && is_xml_ws((unsigned char)s[len - 1]))
+            --len;
+    }
+    while (len) {
+        if (*s == '\r' && len > 1 && s[1] == '\n') {
+            ++s;
+            --len;
+            continue;
+        }
+        uint32_t cp;
+        size_t n = tam_utf8_decode(s, len, &cp);
+        if (!scalar(b, cp))
+            return false;
+        s += n;
+        len -= n;
+    }
+    return true;
+}
+
+static bool word_flatten(Buffer *b, Node *n, bool preserve)
+{
+    bool first_p = true;
+    for (; n; n = n->next) {
+        bool p = space_preserved(n, preserve);
+        if (is_w(n, "t")) {
+            if (!append_word_text(b, text(n), p))
+                return false;
+        } else if (is_w(n, "tab")) {
+            if (!puts_buf(b, "\t"))
+                return false;
+        } else if (is_w(n, "br") || is_w(n, "cr")) {
+            if (!puts_buf(b, "\n"))
+                return false;
+        } else if (is_w(n, "p")) {
+            if (!first_p && !puts_buf(b, "\n"))
+                return false;
+            first_p = false;
+            if (!word_flatten(b, n->child, p))
+                return false;
+        } else if (is_w(n, "r") || is_w(n, "hyperlink") || is_w(n, "ins") ||
+                   is_w(n, "sdt") || is_w(n, "sdtContent") ||
+                   is_w(n, "fldSimple") || is_w(n, "smartTag")) {
+            if (!word_flatten(b, n->child, p))
+                return false;
+        }
+    }
+    return true;
 }
 
 static bool flatten(Buffer *b, Node *n)
@@ -370,21 +654,23 @@ static bool flatten(Buffer *b, Node *n)
 
 static bool numbered(Word *w, Node *properties, unsigned level)
 {
-    const char *id = val(child(properties, "numId"));
+    if (!is_w(w->numbering, "numbering"))
+        return false;
+    const char *id = w_val(w_child(properties, "numId"));
     const char *abstract = NULL;
-    for (Node *n = w->numbering ? w->numbering->child : NULL; n; n = n->next) {
-        const char *key = attr(n, "numId");
-        if (is(n, "num") && key && id && !strcmp(key, id))
-            abstract = val(child(n, "abstractNumId"));
+    for (Node *n = w->numbering->child; n; n = n->next) {
+        const char *key = w_attr(n, "numId");
+        if (is_w(n, "num") && key && id && !strcmp(key, id))
+            abstract = w_val(w_child(n, "abstractNumId"));
     }
-    for (Node *n = w->numbering ? w->numbering->child : NULL; n; n = n->next) {
-        const char *key = attr(n, "abstractNumId");
-        if (!is(n, "abstractNum") || !key || !abstract || strcmp(key, abstract))
+    for (Node *n = w->numbering->child; n; n = n->next) {
+        const char *key = w_attr(n, "abstractNumId");
+        if (!is_w(n, "abstractNum") || !key || !abstract || strcmp(key, abstract))
             continue;
         for (Node *l = n->child; l; l = l->next) {
-            const char *index = attr(l, "ilvl");
-            if (is(l, "lvl") && index && strtoul(index, NULL, 10) == level) {
-                const char *f = val(child(l, "numFmt"));
+            const char *index = w_attr(l, "ilvl");
+            if (is_w(l, "lvl") && index && strtoul(index, NULL, 10) == level) {
+                const char *f = w_val(w_child(l, "numFmt"));
                 return f && strcmp(f, "bullet") && strcmp(f, "none");
             }
         }
@@ -392,162 +678,378 @@ static bool numbered(Word *w, Node *properties, unsigned level)
     return false;
 }
 
-static bool inlines(Word *w, Block *b, Node *n, const char *target)
+typedef struct {
+    Kind kind;
+    unsigned style, level, color;
+    double size;
+    bool numbered, has_color;
+    Block *cur;
+    bool used_kind;
+} ParaState;
+
+static Block *para_block(Word *w, ParaState *ps)
+{
+    if (ps->cur)
+        return ps->cur;
+    Kind k = ps->used_kind && ps->kind == ITEM ? PARAGRAPH : ps->kind;
+    Block *b = word_block(w, k);
+    if (!b)
+        return NULL;
+    b->style = ps->style;
+    b->level = ps->level;
+    b->color = ps->color;
+    b->size = ps->size;
+    b->numbered = k == ITEM ? ps->numbered : false;
+    b->has_color = ps->has_color;
+    ps->cur = b;
+    ps->used_kind = true;
+    return b;
+}
+
+static bool flush_run(Block *b, size_t start, const Block *sv, const char *target)
+{
+    if (!b || start == b->text.len)
+        return true;
+    if (b->runs_len >= 100000 ||
+        !grow((void **)&b->runs, &b->runs_cap, b->runs_len + 1, sizeof(Run)))
+        return false;
+    Run *r = &b->runs[b->runs_len++];
+    *r = (Run){.start = start, .end = b->text.len,
+               .style = sv->style, .size = sv->size,
+               .color = sv->color, .has_color = sv->has_color};
+    if (target && !(r->link = strdup(target)))
+        return false;
+    return true;
+}
+
+static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool preserve)
+{
+    bool run_preserve = space_preserved(n, preserve);
+    Block sv = {.style = ps->style, .size = ps->size,
+                .color = ps->color, .has_color = ps->has_color};
+    Node *p = w_child(n, "rPr");
+    inherited(w, &sv, style(w->styles, w_val(w_child(p, "rStyle"))), 0);
+    run_style(&sv, p);
+
+    size_t start = ps->cur ? ps->cur->text.len : 0;
+    for (Node *v = n->child; v; v = v->next) {
+        if (is_w(v, "rPr") || is_w(v, "delText") || is_w(v, "instrText") ||
+            is_w(v, "lastRenderedPageBreak") || is_w(v, "fldChar"))
+            continue;
+        if (is_w(v, "t")) {
+            Buffer tmp = {0};
+            if (!append_word_text(&tmp, text(v), space_preserved(v, run_preserve))) {
+                free(tmp.data);
+                return false;
+            }
+            if (tmp.len) {
+                Block *b = para_block(w, ps);
+                if (!b) {
+                    free(tmp.data);
+                    return false;
+                }
+                if (start > b->text.len)
+                    start = b->text.len;
+                bool ok = append(&b->text, tmp.data, tmp.len);
+                free(tmp.data);
+                if (!ok)
+                    return false;
+            } else {
+                free(tmp.data);
+            }
+        } else if (is_w(v, "tab") || is_w(v, "cr")) {
+            Block *b = para_block(w, ps);
+            if (!b)
+                return false;
+            if (start > b->text.len)
+                start = b->text.len;
+            if (!puts_buf(&b->text, is_w(v, "tab") ? "\t" : "\n"))
+                return false;
+        } else if (is_w(v, "br")) {
+            const char *type = w_attr(v, "type");
+            if (type && !strcmp(type, "page")) {
+                if (!flush_run(ps->cur, start, &sv, target))
+                    return false;
+                w->page_break = true;
+                ps->cur = NULL;
+                start = 0;
+            } else {
+                Block *b = para_block(w, ps);
+                if (!b)
+                    return false;
+                if (start > b->text.len)
+                    start = b->text.len;
+                if (!puts_buf(&b->text, "\n"))
+                    return false;
+            }
+        } else if (is_w(v, "drawing")) {
+            if (!flush_run(ps->cur, start, &sv, target))
+                return false;
+            Page *before_page = w->page;
+            size_t before_len = w->page->len;
+            if (!image(w, v))
+                return false;
+            if (w->page != before_page || w->page->len > before_len) {
+                ps->cur = NULL;
+                start = 0;
+            } else {
+                start = ps->cur ? ps->cur->text.len : 0;
+            }
+        } else if (is_w(v, "object") || is_w(v, "pict")) {
+            loss(w->doc, "DOCX embedded object skipped");
+        }
+    }
+    return flush_run(ps->cur, start, &sv, target);
+}
+
+static bool inlines(Word *w, ParaState *ps, Node *n, const char *target, bool preserve)
 {
     for (; n; n = n->next) {
-        if (is(n, "r")) {
-            size_t start = b->text.len;
-            if (!flatten(&b->text, n->child))
+        bool p = space_preserved(n, preserve);
+        if (is_w(n, "r")) {
+            if (!word_run(w, ps, n, target, p))
                 return false;
-            if (start == b->text.len)
-                continue;
-            if (b->runs_len >= 100000 ||
-                !grow((void **)&b->runs, &b->runs_cap, b->runs_len + 1, sizeof(Run)))
-                return false;
-            Block style_values = {.style = b->style, .size = b->size,
-                                  .color = b->color, .has_color = b->has_color};
-            Node *p = child(n, "rPr");
-            inherited(w, &style_values, style(w->styles, val(child(p, "rStyle"))), 0);
-            run_style(&style_values, p);
-            Run *r = &b->runs[b->runs_len++];
-            *r = (Run){.start = start, .end = b->text.len,
-                       .style = style_values.style, .size = style_values.size,
-                       .color = style_values.color, .has_color = style_values.has_color};
-            if (target && !(r->link = strdup(target)))
-                return false;
-        } else if (is(n, "hyperlink")) {
-            const char *id = attr(n, "id");
-            const char *href = id ? attr(rel(w->rels, id, NULL), "Target") : NULL;
-            const char *anchor = attr(n, "anchor");
+        } else if (is_w(n, "hyperlink")) {
+            const char *id = r_attr(n, "id");
+            Node *r = id ? rel(w->rels, id, "hyperlink") : NULL;
+            const char *href = r ? plain_attr(r, "Target") : NULL;
+            const char *anchor = w_attr(n, "anchor");
             Buffer ref = {0};
-            if (!href && anchor) {
+            if (href && anchor && !strchr(href, '#')) {
+                if (!puts_buf(&ref, href) || !puts_buf(&ref, "#") || !puts_buf(&ref, anchor)) {
+                    free(ref.data);
+                    return false;
+                }
+                href = (char *)ref.data;
+            } else if (!href && anchor) {
                 if (!puts_buf(&ref, "#") || !puts_buf(&ref, anchor)) {
                     free(ref.data);
                     return false;
                 }
                 href = (char *)ref.data;
             }
-            if (href && !safe_link(href)) {
+            if (id && !r) {
+                loss(w->doc, "unsafe DOCX link skipped");
+                href = NULL;
+            } else if (href && !safe_link(href)) {
                 loss(w->doc, "unsafe DOCX link skipped");
                 href = NULL;
             }
-            bool ok = inlines(w, b, n->child, href);
+            bool ok = inlines(w, ps, n->child, href, p);
             free(ref.data);
             if (!ok)
                 return false;
-        } else if (is(n, "ins") || is(n, "sdt") || is(n, "sdtContent") ||
-                   is(n, "fldSimple") || is(n, "smartTag")) {
-            if (!inlines(w, b, n->child, target))
+        } else if (is_w(n, "ins") || is_w(n, "sdt") || is_w(n, "sdtContent") ||
+                   is_w(n, "fldSimple") || is_w(n, "smartTag")) {
+            if (!inlines(w, ps, n->child, target, p))
                 return false;
         }
     }
     return true;
 }
 
-static bool paragraph(Word *w, Node *n, Kind kind)
+static bool paragraph(Word *w, Node *n, Kind kind, bool preserve)
 {
-    Block *b = block_add(w->doc, w->page, kind);
-    if (!b)
-        return false;
-    Node *p = child(n, "pPr"), *num = child(p, "numPr");
-    const char *id = val(child(p, "pStyle"));
+    Node *p = w_child(n, "pPr"), *num = w_child(p, "numPr");
+    Node *pbb = w_child(p, "pageBreakBefore");
+    if (pbb && on(pbb))
+        w->page_break = true;
+    Block base = {.kind = kind};
+    const char *id = w_val(w_child(p, "pStyle"));
     Node *s = style(w->styles, id);
-    inherited(w, b, s, 0);
-    run_style(b, child(p, "rPr"));
-    const char *outline = val(child(p, "outlineLvl"));
+    inherited(w, &base, s, 0);
+    run_style(&base, w_child(p, "rPr"));
+    const char *outline = w_val(w_child(p, "outlineLvl"));
     if (!outline)
-        outline = val(child(child(s, "pPr"), "outlineLvl"));
+        outline = w_val(w_child(w_child(s, "pPr"), "outlineLvl"));
     if (kind == PARAGRAPH && (outline || (id && !strncasecmp(id, "Heading", 7)))) {
-        b->kind = HEADING;
+        base.kind = HEADING;
         long value = outline ? strtol(outline, NULL, 10) : strtol(id + 7, NULL, 10);
         if (outline && value >= 0 && value < 6)
             ++value;
-        b->level = value >= 1 && value <= 6 ? (unsigned)value : 1;
+        base.level = value >= 1 && value <= 6 ? (unsigned)value : 1;
     } else if (kind == PARAGRAPH && num) {
-        b->kind = ITEM;
-        const char *l = val(child(num, "ilvl"));
-        b->level = l ? (unsigned)strtoul(l, NULL, 10) : 0;
-        b->numbered = numbered(w, num, b->level);
+        base.kind = ITEM;
+        const char *l = w_val(w_child(num, "ilvl"));
+        base.level = l ? (unsigned)strtoul(l, NULL, 10) : 0;
+        base.numbered = numbered(w, num, base.level);
     }
-    if (!inlines(w, b, n->child, NULL))
+    ParaState ps = {
+        .kind = base.kind, .style = base.style, .level = base.level,
+        .color = base.color, .size = base.size, .numbered = base.numbered,
+        .has_color = base.has_color
+    };
+    if (!inlines(w, &ps, n->child, NULL, space_preserved(n, preserve)))
         return false;
-    for (Node *r = n->child; r; r = r->next)
-        if (is(r, "r")) {
-            for (Node *v = r->child; v; v = v->next) {
-                if (is(v, "drawing") && !image(w, v))
-                    return false;
-                if (is(v, "object") || is(v, "pict"))
-                    loss(w->doc, "DOCX embedded object skipped");
-            }
-        }
-    Node *br = descendant(n->child, "br");
-    const char *type = attr(br, "type");
-    if ((type && !strcmp(type, "page")) || child(p, "sectPr")) {
-        w->page = page_add(w->doc, w->page->width, w->page->height, false);
-        if (!w->page)
-            return false;
-    }
+    if (w_child(p, "sectPr"))
+        w->page_break = true;
     return true;
 }
 
-static bool blocks(Word *w, Node *parent, Kind kind)
+static bool blocks(Word *w, Node *parent, Kind kind, bool preserve)
 {
+    bool p = space_preserved(parent, preserve);
     for (Node *n = parent ? parent->child : NULL; n; n = n->next) {
-        if (is(n, "p")) {
-            if (!paragraph(w, n, kind))
+        if (is_w(n, "p")) {
+            if (!paragraph(w, n, kind, p))
                 return false;
-        } else if (is(n, "tbl")) {
+        } else if (is_w(n, "tbl")) {
             for (Node *r = n->child; r; r = r->next) {
-                if (!is(r, "tr"))
+                if (!is_w(r, "tr"))
                     continue;
-                Block *b = block_add(w->doc, w->page, TABLE_ROW);
+                Block *b = word_block(w, TABLE_ROW);
                 if (!b)
                     return false;
                 bool first = true;
                 for (Node *c = r->child; c; c = c->next) {
-                    if (!is(c, "tc"))
+                    if (!is_w(c, "tc"))
                         continue;
                     if ((!first && !puts_buf(&b->text, "\t")) ||
-                        !flatten(&b->text, c->child))
+                        !word_flatten(&b->text, c->child, space_preserved(c, p)))
                         return false;
                     first = false;
-                    Node *p = child(c, "tcPr");
+                    Node *tcpr = w_child(c, "tcPr");
                     if (!grow((void **)&b->colspans, &b->cells_cap,
                               b->cells + 1, sizeof(*b->colspans)))
                         return false;
-                    const char *span = val(child(p, "gridSpan"));
+                    const char *span = w_val(w_child(tcpr, "gridSpan"));
                     unsigned long count = span ? strtoul(span, NULL, 10) : 1;
                     b->colspans[b->cells++] = count > 0 && count <= 512 ? (unsigned)count : 1;
-                    if (child(p, "vMerge"))
+                    if (w_child(tcpr, "vMerge"))
                         loss(w->doc, "DOCX vertically merged cell represented as a plain cell");
                 }
             }
-        } else if (is(n, "sdt") || is(n, "sdtContent") || is(n, "footnote") ||
-                   is(n, "endnote")) {
-            if (!blocks(w, n, kind))
+        } else if (is_w(n, "sdt") || is_w(n, "sdtContent")) {
+            if (!blocks(w, n, kind, p))
                 return false;
-        } else if (is(n, "altChunk")) {
+        } else if (is_w(n, "altChunk")) {
             loss(w->doc, "DOCX alternate content skipped");
         }
     }
     return true;
 }
 
-static bool headers(Word *w, const char *type)
+typedef struct {
+    char **items;
+    size_t len, cap;
+} StrList;
+
+static void strlist_free(StrList *l)
 {
-    for (Node *r = w->rels ? w->rels->child : NULL; r; r = r->next) {
-        const char *value = attr(r, "Type");
-        const char *end = value ? strrchr(value, '/') : NULL;
-        char path[512];
-        if (!end || strcmp(end + 1, type) || !part_path(path, w->part, r))
-            continue;
-        Node *root = xml(w, path);
-        bool ok = root && blocks(w, root, PARAGRAPH);
-        tree_free(root);
-        if (!ok)
+    for (size_t i = 0; i < l->len; ++i)
+        free(l->items[i]);
+    free(l->items);
+}
+
+static bool strlist_has(const StrList *l, const char *s)
+{
+    for (size_t i = 0; i < l->len; ++i)
+        if (!strcmp(l->items[i], s))
+            return true;
+    return false;
+}
+
+static bool strlist_add(StrList *l, const char *s)
+{
+    if (!s || !*s || strlist_has(l, s))
+        return true;
+    if (!grow((void **)&l->items, &l->cap, l->len + 1, sizeof(*l->items)))
+        return false;
+    char *copy = strdup(s);
+    if (!copy)
+        return false;
+    l->items[l->len++] = copy;
+    return true;
+}
+
+static bool collect_refs(Node *n, const char *elem, bool is_rel_id, StrList *out)
+{
+    for (; n; n = n->next) {
+        if (is_w(n, elem)) {
+            const char *v = is_rel_id ? r_attr(n, "id") : w_attr(n, "id");
+            if (v && !strlist_add(out, v))
+                return false;
+        }
+        if (!collect_refs(n->child, elem, is_rel_id, out))
             return false;
     }
     return true;
+}
+
+static Node *part_rels(Word *w, const char *path);
+
+static bool word_subpart_blocks(Word *w, const char *path, const char *root_name,
+                                Node *root_override, Kind kind)
+{
+    Word sub = *w;
+    snprintf(sub.part, sizeof sub.part, "%s", path);
+    sub.rels = part_rels(&sub, path);
+    Node *loaded = root_override ? NULL : xml(&sub, path);
+    Node *root = root_override ? root_override : loaded;
+    bool ok = root && (!root_name || is_w(root, root_name)) &&
+              blocks(&sub, root, kind, false);
+    w->page = sub.page;
+    w->page_break = sub.page_break;
+    w->extracted = sub.extracted;
+    tree_free(sub.rels);
+    tree_free(loaded);
+    return ok;
+}
+
+static bool word_headers(Word *w, Node *body, const char *ref_elem,
+                         const char *rel_type, const char *root_name)
+{
+    StrList rids = {0}, seen = {0};
+    bool ok = collect_refs(body, ref_elem, true, &rids);
+    for (size_t i = 0; ok && i < rids.len; ++i) {
+        char path[512];
+        Node *r = rel(w->rels, rids.items[i], rel_type);
+        if (!r || !part_path(path, w->part, r) || strlist_has(&seen, path))
+            continue;
+        ok = strlist_add(&seen, path) &&
+             word_subpart_blocks(w, path, root_name, NULL, PARAGRAPH);
+    }
+    strlist_free(&rids);
+    strlist_free(&seen);
+    return ok;
+}
+
+static bool word_notes(Word *w, Node *body, const char *ref_elem,
+                       const char *rel_type, const char *root_name,
+                       const char *item_name)
+{
+    StrList ids = {0};
+    if (!collect_refs(body, ref_elem, false, &ids)) {
+        strlist_free(&ids);
+        return false;
+    }
+    if (!ids.len) {
+        strlist_free(&ids);
+        return true;
+    }
+    char path[512];
+    if (!part_path(path, w->part, rel(w->rels, NULL, rel_type))) {
+        strlist_free(&ids);
+        return true;
+    }
+    Node *root = xml(w, path);
+    bool ok = true;
+    if (root && is_w(root, root_name)) {
+        for (Node *n = root->child; ok && n; n = n->next) {
+            if (!is_w(n, item_name))
+                continue;
+            const char *type = w_attr(n, "type");
+            if (type && (!strcmp(type, "separator") ||
+                         !strcmp(type, "continuationSeparator")))
+                continue;
+            const char *id = w_attr(n, "id");
+            if (id && strlist_has(&ids, id))
+                ok = word_subpart_blocks(w, path, NULL, n, NOTE);
+        }
+    }
+    tree_free(root);
+    strlist_free(&ids);
+    return ok;
 }
 
 typedef struct { double x, y, w, h; bool set; } Area;
@@ -869,10 +1371,7 @@ static bool presentation(Word *w,Node *main)
     for (Node *n=child(main,"sldIdLst")->child;n;n=n->next) {
         if (!is(n,"sldId")) continue;
         /* Slide entries also have an unqualified numeric id. */
-        const char *id=NULL;
-        for (Attr *a=n->attrs;a;a=a->next)
-            if (strchr(a->name,':') && !strcmp(local(a->name),"id"))
-                id=(char *)a->value.data;
+        const char *id = r_attr(n, "id");
         char path[512];
         if (!id || !part_path(path,w->part,rel(w->rels,id,NULL)) ||
             !one_slide(w,path,width,height))
@@ -887,49 +1386,47 @@ bool read_office(Document *d, const Buffer *in, Format required)
     if (!mz_zip_reader_init_mem(&w.zip, in->data, in->len, 0))
         return failure(d, "invalid ZIP container");
     Node *package = xml(&w, "_rels/.rels");
-    Node *main = NULL, *foot = NULL, *end = NULL;
+    Node *main = NULL;
     bool ok = part_path(w.part, "", rel(package, NULL, "officeDocument")) &&
               (main = xml(&w, w.part));
     if (!ok)
         goto done;
-    bool slides = is(main,"presentation") && child(main,"sldIdLst");
-    if ((!slides && (!is(main,"document") || !child(main,"body"))) ||
+    bool slides = is_ns(main, ns_pml, "presentation") &&
+                  child_ns(main, ns_pml, "sldIdLst");
+    bool word = is_w(main, "document") && w_child(main, "body");
+    if ((!slides && !word) ||
         (required != UNKNOWN && required != (slides ? PPTX : DOCX))) {
         ok = failure(d, "Office package does not match a supported input type");
         goto done;
     }
-    char path[1024];
-    char *slash = strrchr(w.part, '/');
-    int prefix = slash ? (int)(slash - w.part + 1) : 0;
-    snprintf(path, sizeof path, "%.*s_rels/%s.rels", prefix, w.part,
-             w.part + prefix);
-    w.rels = xml(&w, path);
+    w.rels = part_rels(&w, w.part);
     if (slides) {
         ok = presentation(&w, main);
         goto done;
     }
     w.styles = related(&w, "styles");
     w.numbering = related(&w, "numbering");
-    foot = related(&w, "footnotes");
-    end = related(&w, "endnotes");
-    Node *body = child(main, "body");
-    Node *paper = child(child(body, "sectPr"), "pgSz");
-    const char *width = attr(paper, "w"), *height = attr(paper, "h");
+    Node *body = w_child(main, "body");
+    Node *paper = w_child(w_child(body, "sectPr"), "pgSz");
+    const char *width = w_attr(paper, "w"), *height = w_attr(paper, "h");
     double x = width ? strtol(width, NULL, 10) / 20.0 : 612;
     double y = height ? strtol(height, NULL, 10) / 20.0 : 792;
     if (x < 72 || x > 14400) x = 612;
     if (y < 72 || y > 14400) y = 792;
     w.page = page_add(d, x, y, false);
-    ok = w.page && headers(&w, "header") && blocks(&w, body, PARAGRAPH) &&
-         blocks(&w, foot, NOTE) && blocks(&w, end, NOTE) && headers(&w, "footer");
+    bool root_preserve = space_preserved(main, false);
+    ok = w.page &&
+         word_headers(&w, body, "headerReference", "header", "hdr") &&
+         blocks(&w, body, PARAGRAPH, root_preserve) &&
+         word_notes(&w, body, "footnoteReference", "footnotes", "footnotes", "footnote") &&
+         word_notes(&w, body, "endnoteReference", "endnotes", "endnotes", "endnote") &&
+         word_headers(&w, body, "footerReference", "footer", "ftr");
 done:
     tree_free(package);
     tree_free(main);
     tree_free(w.rels);
     tree_free(w.styles);
     tree_free(w.numbering);
-    tree_free(foot);
-    tree_free(end);
     mz_zip_reader_end(&w.zip);
     return (ok && !d->fatal) || failure(d, "cannot read Office Open XML package");
 }

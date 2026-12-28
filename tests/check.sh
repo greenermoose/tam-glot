@@ -206,6 +206,81 @@ if "$glot" "$tmp/scan.pdf" >"$tmp/empty" 2>"$tmp/err"; then
 fi
 test ! -s "$tmp/empty"
 grep -q 'no extractable text' "$tmp/err"
+
+# DOCX package resolution, Strict/Transitional equivalence, inline order, and inert external media.
+"${LUA:-lua}" "$here/docx-fixtures.lua" "$tmp"
+for kind in txt md html css pdf; do
+    "$glot" "$tmp/equiv-transitional.docx" -o "$tmp/equiv-t.$kind" 2>"$tmp/equiv-t.err"
+    test ! -s "$tmp/equiv-t.err"
+    "$glot" "$tmp/equiv-strict-relocated.docx" -o "$tmp/equiv-s.$kind" 2>"$tmp/equiv-s.err"
+    test ! -s "$tmp/equiv-s.err"
+done
+for kind in txt md html css; do
+    cmp "$tmp/equiv-t.$kind" "$tmp/equiv-s.$kind"
+done
+if grep -Eq 'DECOY|DELETED TEXT' "$tmp/equiv-s.html"; then
+    fail "unreferenced part, foreign namespace, or deleted text leaked into output"
+fi
+grep -Fq 'Header banner' "$tmp/equiv-s.txt"
+grep -Fq 'Cited note' "$tmp/equiv-s.txt"
+grep -Fq 'Lead bold italic	after tab' "$tmp/equiv-s.txt"
+grep -Fq 'href="https://example.com/guide"' "$tmp/equiv-s.html"
+grep -Fq 'href="#sec1"' "$tmp/equiv-s.html"
+CHECK_FILE="$tmp/equiv-s.html" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local html = f:read("*a")
+f:close()
+local b_img = assert(html:find("Before image", 1, true), "missing Before image")
+local img   = assert(html:find("data:image/png;base64,", 1, true), "missing inline image")
+local a_img = assert(html:find("After image", 1, true), "missing After image")
+assert(b_img < img and img < a_img, "inline image order broken in HTML")
+local p0 = assert(html:find("<section class=\"page p0\">", 1, true), "missing page p0")
+local p1 = assert(html:find("<section class=\"page p1\">", 1, true), "missing page p1")
+local b_brk = assert(html:find("Before break", 1, true), "missing Before break")
+local a_brk = assert(html:find("After break", 1, true), "missing After break")
+assert(p0 < b_brk and b_brk < p1 and p1 < a_brk, "explicit page break order broken in HTML")
+'
+if command -v pdftotext >/dev/null && command -v pdfinfo >/dev/null; then
+    pdfinfo "$tmp/equiv-s.pdf" | grep -Eq '^Pages:[[:space:]]+2$'
+    pdftotext -f 1 -l 1 "$tmp/equiv-s.pdf" "$tmp/equiv-p1.txt"
+    pdftotext -f 2 -l 2 "$tmp/equiv-s.pdf" "$tmp/equiv-p2.txt"
+    grep -Fq 'Before image' "$tmp/equiv-p1.txt"
+    grep -Fq 'After image' "$tmp/equiv-p1.txt"
+    grep -Fq 'Before break' "$tmp/equiv-p1.txt"
+    if grep -Fq 'After break' "$tmp/equiv-p1.txt"; then
+        fail "After break appeared on PDF page 1"
+    fi
+    grep -Fq 'After break' "$tmp/equiv-p2.txt"
+    if grep -Fq 'Before break' "$tmp/equiv-p2.txt"; then
+        fail "Before break appeared on PDF page 2"
+    fi
+    CHECK_FILE="$tmp/equiv-p1.txt" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local p1 = f:read("*a")
+f:close()
+local b = assert(p1:find("Before image", 1, true))
+local a = assert(p1:find("After image", 1, true))
+local brk = assert(p1:find("Before break", 1, true))
+assert(b < a and a < brk, "PDF page 1 text order broken")
+'
+    grep -Fq '/Im0 Do' "$tmp/equiv-s.pdf"
+fi
+"$glot" "$tmp/inert-external.docx" -o "$tmp/inert.html" 2>"$tmp/inert.err"
+test -s "$tmp/inert.err"
+grep -Fq 'Keep safe text' "$tmp/inert.html"
+grep -Fq 'JS text' "$tmp/inert.html"
+grep -Fq 'File text' "$tmp/inert.html"
+grep -Fq 'Spoof text' "$tmp/inert.html"
+if grep -Eq '<img|<a href|javascript:|file:///|tracker\.png|spoof' "$tmp/inert.html"; then
+    fail "external media or unsafe link was not kept inert"
+fi
+if "$glot" --strict "$tmp/inert-external.docx" -o "$tmp/inert-strict.html" 2>"$tmp/inert-strict.err"; then
+    fail "strict mode accepted inert-external.docx"
+else
+    test "$?" = 3
+fi
+test ! -e "$tmp/inert-strict.html"
+
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"

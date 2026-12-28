@@ -1,0 +1,47 @@
+W9 DOCX PACKAGE AND INLINE CONTENT REPAIR (0.1.3)
+
+Date: 2026-12-28
+AI harness: agy 1.6.4
+AI model: gemini-neon-medium
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-glot."
+
+DONE
+
+  - Added XML namespace resolution to parse_xml() in src/office.c so
+    WordprocessingML, PresentationML, DrawingML, WordprocessingDrawing,
+    OPC Relationships, and OOXML Relationship attributes match both
+    Transitional and Strict namespace URIs regardless of prefix.
+  - Restricted relationship lookup to valid OPC Relationships elements
+    and exact Transitional or Strict OOXML relationship type URIs,
+    rejecting non-internal targets and path traversal.
+  - Resolved DOCX headers, footers, footnotes, and endnotes only when
+    referenced from the document, using each sub-part's own .rels and
+    skipping separator and unreferenced entries.
+  - Rewrote DOCX paragraph and run walking to preserve the exact order
+    of text, tabs, line breaks, emphasis, safe links, inline pictures,
+    and explicit page breaks (including inside mixed runs), while
+    respecting xml:space="preserve" and normalizing CRLF.
+  - Kept external linked media, external-mode image embeds, and unsafe
+    or spoofed hyperlinks inert with stderr warnings and --strict exit 3.
+  - Added tests/docx-fixtures.lua (pure Lua 5.5) and wired equivalence,
+    ordering (HTML and generated PDF), decoy-exclusion, and inert-media
+    assertions into tests/check.sh.
+  - Bumped VERSION to 0.1.3 and renumbered P01 and ROADMAP.md (0.1.2
+    recorded as W8, 0.1.3 DOCX repair done, 0.1.4-0.1.6 planned).
+
+FAILED
+
+  Nothing.
+
+CHECKED
+
+  make all, make test, make sanitize, and make LUA=/usr/bin/lua test
+  pass with zero compiler warnings and zero sanitizer findings.
+
+HANDOFF
+
+  Next agent slice is P01's 0.1.4 (PDF reading repair). Physical VT
+  acceptance of 0.1.0 and 0.1.1 still waits for Fred.
