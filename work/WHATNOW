@@ -4,6 +4,8 @@ Updated: 2026-12-28, with W9
 
 STATE
 
+  0.1.4 on dev (W10): The prompt explains itself on ? or Ctrl+G and Enter.
+
   0.1.3 on dev (W9): repaired DOCX package and inline content handling.
   Office XML parsing now resolves Transitional and Strict namespaces
   regardless of prefix, validates OPC relationship types and internal

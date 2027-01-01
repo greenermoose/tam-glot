@@ -95,6 +95,15 @@ static enum answer ask_line(const char *label, char **line)
     while (count > 0 &&
            ((*line)[count - 1] == '\n' || (*line)[count - 1] == '\r'))
         (*line)[--count] = 0;
+    /* Ctrl+G then Enter, or ? alone, explains the questions. */
+    if (strchr(*line, '\a') || strcmp(*line, "?") == 0) {
+        free(*line);
+        fputs("Guide: answer each question and press Enter.\n"
+              "  Ctrl+D or Ctrl+C  stop without converting\n"
+              "  ?                 show this again\n"
+              "  tam-glot --help   formats and options\n", stderr);
+        return ask_line(label, line);
+    }
     return ANSWER_OK;
 }
 
