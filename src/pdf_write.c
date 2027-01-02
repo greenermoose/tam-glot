@@ -535,13 +535,29 @@ static bool write_block(Writer *w, Sheet *s, const Block *b)
         available = size;
     const char *p = b->text.data ? (const char *)b->text.data : "";
     if (b->kind == ITEM) {
-        const char *mark = b->numbered ? "1. " : "• ";
-        double after = left;
-        if (!paint(w,s,b->style,b->color,NULL,mark,mark+strlen(mark),&after,
-                   s->source->height-top-size,size))
+        unsigned level = b->level > 8 ? 8 : b->level;
+        Buffer label = {0};
+        Buffer mark = {0};
+        bool ok = block_number_label(b, &label) &&
+                  append(&mark, label.data, label.len) &&
+                  puts_buf(&mark, b->numbered ? ". " : " ");
+        free(label.data);
+        if (!b->numbered) {
+            free(mark.data);
+            mark = (Buffer){0};
+            ok = puts_buf(&mark, "• ");
+        }
+        double after = left + level * size * 1.5;
+        left = after;
+        if (ok)
+            ok = paint(w,s,b->style,b->color,NULL,
+                       (const char *)mark.data, (const char *)mark.data + mark.len,
+                       &after, s->source->height-top-size,size);
+        free(mark.data);
+        if (!ok)
             return false;
         left += size * 1.5;
-        available -= size * 1.5;
+        available -= size * 1.5 * (level + 1);
     }
     for (const char *end = p + strlen(p); p < end;) {
         const char *q = p, *space = NULL;

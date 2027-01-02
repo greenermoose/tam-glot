@@ -509,6 +509,89 @@ grep -Fq 'aria-hidden="true"' "$tmp/decor.html"
 "$glot" "$tmp/decor.pdf" -o "$tmp/decor.copy.pdf" 2>"$tmp/decor.err"
 cmp "$tmp/decor.pdf" "$tmp/decor.copy.pdf"
 
+# Word hierarchy (0.2.1): inherited heading outline level, emphasis
+# disabled by a derived character style, nested numbering restarting
+# at 7 and again after the parent advances, a style-linked list item,
+# and a rectangular merge spanning two rows and two columns.
+"${LUA:-lua}" "$here/hierarchy-fixtures.lua" "$tmp"
+"$glot" "$tmp/hierarchy.docx" >"$tmp/hierarchy.txt" 2>"$tmp/hierarchy.err"
+test ! -s "$tmp/hierarchy.err"
+grep -Fxq 'Inherited heading' "$tmp/hierarchy.txt"
+grep -Fxq 'Loud quiet emphasis' "$tmp/hierarchy.txt"
+grep -Fxq '1. Top one' "$tmp/hierarchy.txt"
+grep -Fxq '  7. Nested seven' "$tmp/hierarchy.txt"
+grep -Fxq '  8. Nested eight' "$tmp/hierarchy.txt"
+grep -Fxq '2. Top two' "$tmp/hierarchy.txt"
+grep -Fxq '  7. Nested again seven' "$tmp/hierarchy.txt"
+grep -Fxq '3. Styled top' "$tmp/hierarchy.txt"
+grep -Fq "$(printf 'Merged cell\tRight one')" "$tmp/hierarchy.txt"
+grep -Fxq 'Right two' "$tmp/hierarchy.txt"
+grep -Fq "$(printf 'Below one\tBelow two\tBelow three')" "$tmp/hierarchy.txt"
+test "$(grep -c 'Merged cell' "$tmp/hierarchy.txt")" = 1
+CHECK_FILE="$tmp/hierarchy.txt" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local text = f:read("*a")
+f:close()
+local order = {"Inherited heading", "Loud quiet emphasis", "Top one",
+    "Nested seven", "Nested eight", "Top two", "Nested again seven",
+    "Between lists", "Styled top", "Merged cell", "Right one",
+    "Right two", "Below one", "Below three"}
+local at = 0
+for _, s in ipairs(order) do
+    local found = assert(text:find(s, at + 1, true), "missing or out of order: " .. s)
+    at = found
+end
+'
+"$glot" "$tmp/hierarchy.docx" -t md >"$tmp/hierarchy.md" 2>"$tmp/hierarchy.err"
+test ! -s "$tmp/hierarchy.err"
+grep -Fq '## **Inherited heading**' "$tmp/hierarchy.md"
+grep -Fxq '  7. Nested seven' "$tmp/hierarchy.md"
+grep -Fxq '  7. Nested again seven' "$tmp/hierarchy.md"
+grep -Fxq '3. Styled top' "$tmp/hierarchy.md"
+grep -Fq '<td colspan="2" rowspan="2">Merged cell</td>' "$tmp/hierarchy.md"
+if grep -Fq '| Merged cell' "$tmp/hierarchy.md"; then
+    fail "spanned table written as a Markdown pipe table"
+fi
+test "$(grep -c 'Merged cell' "$tmp/hierarchy.md")" = 1
+"$glot" "$tmp/hierarchy.docx" -o "$tmp/hierarchy.html" 2>"$tmp/hierarchy.err"
+test ! -s "$tmp/hierarchy.err"
+grep -Fq '<h2 ' "$tmp/hierarchy.html"
+grep -Fq '<strong><em>Loud </em></strong>' "$tmp/hierarchy.html"
+grep -Fq '<strong>quiet emphasis</strong>' "$tmp/hierarchy.html"
+if grep -Fq '<em>quiet' "$tmp/hierarchy.html"; then
+    fail "disabled inherited emphasis leaked into HTML"
+fi
+test "$(grep -c 'start="7"' "$tmp/hierarchy.html")" = 2
+grep -Fq '<ol start="3">' "$tmp/hierarchy.html"
+grep -Fq '<td colspan="2" rowspan="2">Merged cell</td>' "$tmp/hierarchy.html"
+grep -Fq '<td colspan="1">Right two</td>' "$tmp/hierarchy.html"
+test "$(grep -c 'Merged cell' "$tmp/hierarchy.html")" = 1
+CHECK_FILE="$tmp/hierarchy.html" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local html = f:read("*a")
+f:close()
+assert(html:find("Top one</span><ol start=\"7\">", 1, true),
+    "nested list is not inside its parent item")
+local order = {"Inherited heading", "Top one", "Nested seven",
+    "Nested eight", "Top two", "Nested again seven", "Styled top",
+    "Merged cell", "Right two", "Below three"}
+local at = 0
+for _, s in ipairs(order) do
+    local found = assert(html:find(s, at + 1, true), "missing or out of order: " .. s)
+    at = found
+end
+'
+"$glot" --strict "$tmp/hierarchy.docx" -o "$tmp/hierarchy.strict.txt" 2>"$tmp/hierarchy.err"
+test ! -s "$tmp/hierarchy.err"
+test -s "$tmp/hierarchy.strict.txt"
+"$glot" "$tmp/hierarchy.docx" -t pdf -o "$tmp/hierarchy.pdf" 2>"$tmp/hierarchy.err"
+test ! -s "$tmp/hierarchy.err"
+test -s "$tmp/hierarchy.pdf"
+"$glot" "$tmp/hierarchy.pdf" -t txt >"$tmp/hierarchy.roundtrip.txt" 2>"$tmp/hierarchy.err"
+grep -Fq 'Nested seven' "$tmp/hierarchy.roundtrip.txt"
+grep -Fq 'Merged cell' "$tmp/hierarchy.roundtrip.txt"
+test "$(grep -c 'Merged cell' "$tmp/hierarchy.roundtrip.txt")" = 1
+
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
 "${LUA:-lua}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
 printf '%s\n' 'Conversion matrix, CLI and pipeline checks passed'

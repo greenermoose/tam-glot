@@ -3,14 +3,16 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.2.0 on `dev`.
+- **Current version:** 0.2.1 on `dev`.
 - **Progress:** Zero of three phases are complete. The 20-route fixture
   matrix, PTY checks, 0.1.1 reliability work, the 0.1.3 DOCX package
   and inline content repair, the 0.1.4 prompt guide (W10), the
   0.1.5 PDF reading repair (W11), the 0.1.6 slide selection and
   picture placement repair (W12), and the 0.1.7 bounded-parsing
   phase close (W13) pass. Physical VT trials of 0.1.0 and 0.1.1 are
-  pending, as is the closing-build VT conversion. 0.1.2 shortened
+  pending, as is the closing-build VT conversion. 0.2.1 resolved
+  DOCX heading and list inheritance, numbering restarts, and merged
+  table cells (W15). 0.1.2 shortened
   rebuilds (W8) and 0.1.4 took the prompt guide, so the planned rows
   were renumbered twice. PH01 automated work is complete. PH02
   opened at 0.2.0 (W14, the shared semantic model) while Fred's VT
@@ -46,7 +48,7 @@ or a pipeline, preserving source content and layout where the target allows.
 | Version | Milestone | Status |
 | --- | --- | --- |
 | 0.2.0 | Introduce ordered semantic content with explicit sections, nested lists, cells, and references alongside fixed-page objects. | Done (W14) |
-| 0.2.1 | Resolve DOCX heading and list inheritance, nesting, and restarts. Preserve merged table cells and text order. | Planned |
+| 0.2.1 | Resolve DOCX heading and list inheritance, nesting, and restarts. Preserve merged table cells and text order. | Done (W15) |
 | 0.2.2 | Attach Word headers and footers to sections and bind footnotes, endnotes, bookmarks, and links to their references. | Planned |
 | 0.2.3 | Resolve slide titles, list levels, notes, and safe links through the distinct PPT and PPTX reader paths. | Planned |
 | 0.2.4 | Extract logical PDF text using tags and ActualText when available, with a tested fallback for untagged and multicolumn pages. | Planned |

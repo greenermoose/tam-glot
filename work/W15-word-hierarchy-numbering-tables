@@ -1,0 +1,90 @@
+W15 WORD HIERARCHY, NUMBERING AND TABLES (0.2.1)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred invoked /plan for "Do the next work slice for tam-glot", then
+  said "go" to the plan. Per the repository slice rules the slice is
+  the first agent item under NEXT in work/WHATNOW: PH02 0.2.1 in
+  plans/P02-fidelity.md.
+
+DONE
+
+  - Bumped VERSION to 0.2.1.
+  - Model (include/glot.h, src/model.c): CELL gains rowspan and a
+    covered marker for merge continuations; ITEM gains its resolved
+    list number, marker format (decimal, letter and roman variants,
+    bullet) and the id of its containing LIST. block_number_label
+    formats a resolved number for the writers. Leaf collection now
+    also descends into ITEM children, so leaves stay in document
+    order through nested lists.
+  - Reader (src/office.c): numbering.xml is parsed once into
+    abstract definitions (per-level format, start, restart level)
+    and instances (per-level start overrides); each list paragraph
+    resolves its counter in the reader, honouring explicit restarts
+    (a deeper level reseeds when its restart level advances).
+    Paragraph outline levels and numPr inherit through the basedOn
+    style chain when the paragraph does not set them directly, so
+    custom heading styles and style-linked numbering work. List
+    paragraphs nest: a LIST for a deeper level becomes a child of
+    the preceding ITEM, and a level or numbering change closes and
+    reopens lists. Tables resolve against a grid (at most 512
+    columns): gridSpan sets the width, a vMerge restart cell grows
+    its rowspan as continuation cells arrive, continuation cells
+    become covered CELLs with no repeated content, and a merge that
+    does not form a rectangle reports a loss. Merge origins are
+    tracked by stable block id because block pointers move when
+    sibling arrays grow.
+  - Writers (src/render.c, src/pdf_write.c): HTML serializes nested
+    lists inside their parent item with ordered starts, and tables
+    with colspan/rowspan (covered cells omitted; a parent item's
+    close tag is deferred until its nested list closes). Markdown
+    indents items by level and prints resolved labels; a table with
+    spans falls back to an HTML table. Text carries the same labels
+    and indentation. The PDF writer paints resolved markers with a
+    per-level hanging indent, and covered table cells keep their
+    column widths without painting content again.
+  - Added tests/hierarchy-fixtures.lua (pure Lua 5.5) and wired it
+    into tests/check.sh: an inherited heading outline level,
+    inherited italic disabled by a derived character style, a
+    two-level list restarting at 7 by startOverride and again after
+    the parent advances, a style-linked item continuing the count,
+    and a 2x2 rectangular merge. Exact order is asserted in text,
+    Markdown and HTML; merged-cell content occurs once per output;
+    strict mode accepts the fixture with no losses; a generated PDF
+    round trip keeps the order and the single merged cell.
+  - Documented the resolved hierarchy, numbering bounds (levels
+    0-8) and the non-rectangular merge loss in arch/conversion.md.
+
+FAILED
+
+  Nothing left failing. One defect was found and fixed in this
+  slice: the first hierarchy run printed rowspan="4" for the 2x2
+  merge because implicit covered slots in the following row also
+  extended the span (once per column). A normal cell at a covered
+  column now ends the merge; only explicit continuation cells
+  extend it. Throwaway probes (not committed) confirmed the edges:
+  a non-rectangular merge warns and strict mode rejects it with
+  exit 3 and no output; a basedOn style cycle terminates at the
+  ancestry depth bound; a list level of 9 warns, clamps to 8, and
+  is rejected by strict mode. An out-of-range level's item falls
+  back outside the list stack, so its position degrades while the
+  loss is reported.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run was outside the agent sandbox. All 20 routes
+  on the committed fixtures are byte-identical to the captured
+  0.2.0 baseline (the committed fixtures use only flat level-0
+  lists and unmerged tables, so nothing legitimately changes).
+
+HANDOFF
+
+  PH02 continues at 0.2.2 (Word section headers/footers and note
+  and link binding) in plans/P02-fidelity.md. The physical VT
+  acceptance of 0.1.0, 0.1.1 and the 0.1.7 closing build still
+  waits for Fred.

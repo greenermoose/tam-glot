@@ -1,7 +1,8 @@
 # P02 Document structure
 
-Status — In progress. 0.2.0 (W14) built the shared semantic model;
-0.2.1 through 0.2.5 remain planned. P01's automated work is complete;
+Status — In progress. 0.2.0 (W14) built the shared semantic model and
+0.2.1 (W15) preserved Word hierarchy, numbering and tables;
+0.2.2 through 0.2.5 remain planned. P01's automated work is complete;
 its physical VT acceptance still waits for Fred.
 
 ## Goal
@@ -53,6 +54,19 @@ pages. The current terminal interface and format matrix carry forward.
   disabled inherited emphasis, a nested list with a restart at 7,
   and one rectangular merge spanning rows and columns. Verify exact
   text order and that merged-cell content appears once.
+- **Automated evidence recorded in W15.** `tests/hierarchy-fixtures.lua`
+  and `tests/check.sh` cover a heading whose outline level comes from
+  a basedOn style, a character style chain that switches inherited
+  italic off, a two-level decimal list whose level 1 starts at 7 by
+  startOverride and restarts at 7 after the parent level advances, a
+  style-linked list item continuing the count, and a 2x2 rectangular
+  merge. Exact text order holds in text, Markdown, HTML and a
+  generated-PDF round trip; merged-cell content appears once in each.
+  A non-rectangular merge reports a loss and is rejected by strict
+  mode. `make test`, `make LUA=/usr/bin/lua test`, and `make sanitize`
+  passed, and all 20 routes on the committed fixtures are
+  byte-identical to the captured 0.2.0 baseline. Numbering bounds:
+  levels 0-8, table grid at most 512 columns.
 
 ### 0.2.2 — Bind Word section content and references
 

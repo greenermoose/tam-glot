@@ -166,6 +166,46 @@ static void html_flat(FILE *out, const Block *b)
 
 static void html_row_cells(FILE *out, const Block *b);
 
+static void html_cell_list(FILE *out, const Block *list);
+
+static void html_cell_item(FILE *out, const Block *item)
+{
+    bool nested = false;
+    for (size_t i = 0; i < item->children_len; ++i)
+        if (item->children[i].kind == LIST)
+            nested = true;
+    fputs("<li>", out);
+    if (!nested) {
+        html_flat(out, item);
+    } else {
+        html_escape(out, (const char *)item->text.data);
+        for (size_t i = 0; i < item->children_len; ++i) {
+            const Block *c = &item->children[i];
+            if (c->kind == LIST)
+                html_cell_list(out, c);
+            else
+                html_flat(out, c);
+        }
+    }
+    fputs("</li>\n", out);
+}
+
+static void html_cell_list(FILE *out, const Block *list)
+{
+    const char *tag = list->numbered ? "ol" : "ul";
+    fprintf(out, "<%s", tag);
+    if (list->numbered && list->children_len &&
+        list->children[0].kind == ITEM && list->children[0].number > 1)
+        fprintf(out, " start=\"%u\"", list->children[0].number);
+    fputs(">\n", out);
+    for (size_t i = 0; i < list->children_len; ++i)
+        if (list->children[i].kind == ITEM)
+            html_cell_item(out, &list->children[i]);
+        else
+            html_flat(out, &list->children[i]);
+    fprintf(out, "</%s>\n", tag);
+}
+
 static void html_cell_content(FILE *out, const Block *cell)
 {
     bool first = true;
@@ -176,14 +216,7 @@ static void html_cell_content(FILE *out, const Block *cell)
             if (open)
                 fprintf(out, "</%s>\n", open);
             open = NULL;
-            const char *tag = c->numbered ? "ol" : "ul";
-            fprintf(out, "<%s>\n", tag);
-            for (size_t j = 0; j < c->children_len; ++j) {
-                fputs("<li>", out);
-                html_flat(out, &c->children[j]);
-                fputs("</li>\n", out);
-            }
-            fprintf(out, "</%s>\n", tag);
+            html_cell_list(out, c);
             first = false;
             continue;
         }
@@ -236,18 +269,31 @@ static void html_cell_content(FILE *out, const Block *cell)
 
 static void html_row_cells(FILE *out, const Block *b)
 {
-    const char *start = b->positioned ?
-        "<span class=\"cell\" role=\"cell\" aria-colspan=\"%u\">" : "<td colspan=\"%u\">";
     const char *end = b->positioned ? "</span>" : "</td>";
     if (!b->children_len) {
-        fprintf(out, start, 1);
+        fputs(b->positioned ? "<span class=\"cell\" role=\"cell\" aria-colspan=\"1\">"
+                             : "<td colspan=\"1\">", out);
         html_escape(out, (const char *)b->text.data);
         fputs(end, out);
         return;
     }
     for (size_t i = 0; i < b->children_len; ++i) {
         const Block *cell = &b->children[i];
-        fprintf(out, start, cell->colspan ? cell->colspan : 1);
+        if (cell->covered)
+            continue;
+        if (b->positioned) {
+            fprintf(out, "<span class=\"cell\" role=\"cell\" aria-colspan=\"%u\"",
+                    cell->colspan ? cell->colspan : 1);
+            if (cell->rowspan > 1)
+                fprintf(out, " aria-rowspan=\"%u\"", cell->rowspan);
+            fputc('>', out);
+        } else {
+            fprintf(out, "<td colspan=\"%u\"",
+                    cell->colspan ? cell->colspan : 1);
+            if (cell->rowspan > 1)
+                fprintf(out, " rowspan=\"%u\"", cell->rowspan);
+            fputc('>', out);
+        }
         if (cell->children_len)
             html_cell_content(out, cell);
         else
@@ -256,7 +302,8 @@ static void html_row_cells(FILE *out, const Block *b)
     }
 }
 
-static void html_block(FILE *out, const Block *b, size_t page, size_t index)
+static void html_block(FILE *out, const Block *b, size_t page, size_t index,
+                       bool defer_close)
 {
     char heading[3] = {'h', (char)('0' + (b->level > 0 && b->level <= 6 ? b->level : 1)), 0};
     const char *tag = b->kind == HEADING ? heading : b->kind == ITEM ? "li" :
@@ -285,7 +332,25 @@ static void html_block(FILE *out, const Block *b, size_t page, size_t index)
     } else {
         html_text(out, b, page, index);
     }
-    fprintf(out, "</%s>\n", tag);
+    if (!defer_close)
+        fprintf(out, "</%s>\n", tag);
+}
+
+typedef struct {
+    const char *tag;
+    unsigned id;
+    bool in_li;
+} HtmlList;
+
+static void html_close_lists(FILE *out, HtmlList *stack, unsigned *len,
+                             unsigned keep)
+{
+    while (*len > keep) {
+        HtmlList top = stack[--*len];
+        fprintf(out, "</%s>\n", top.tag);
+        if (top.in_li)
+            fputs("</li>\n", out);
+    }
 }
 
 static void html(FILE *out, const Document *d, const char *stylesheet)
@@ -305,29 +370,69 @@ static void html(FILE *out, const Document *d, const char *stylesheet)
         const Page *p = &d->pages[i];
         fprintf(out, "<section class=\"page %s%sp%zu\">\n", p->fixed ? "fixed " : "",
                 p->geometric ? "pdf " : "", i);
-        const char *open = NULL;
+        bool table_open = false;
+        HtmlList open_stack[10];
+        unsigned open_len = 0;
         size_t leaf_count = 0;
         const Block **leaves = page_leaves(p, &leaf_count);
         for (size_t j = 0; j < leaf_count; ++j) {
             const Block *b = leaves[j];
             if (p->fixed && b->kind == NOTE)
                 continue;
-            const char *next = b->kind == TABLE_ROW && !b->positioned ? "table" : b->kind == ITEM ?
-                               (b->numbered ? "ol" : "ul") : NULL;
-            if (open && (!next || strcmp(open, next)))
-                fprintf(out, "</%s>\n", open);
-            if (next && (!open || strcmp(open, next)))
-                fprintf(out, "<%s>\n", next);
-            open = next;
-            html_block(out, b, i, j);
+            bool defer_close = false;
+            if (b->kind == ITEM) {
+                if (table_open) {
+                    fputs("</table>\n", out);
+                    table_open = false;
+                }
+                unsigned level = b->level > 8 ? 8 : b->level;
+                unsigned want = level + 1;
+                html_close_lists(out, open_stack, &open_len, want);
+                if (open_len == want && open_len &&
+                    open_stack[open_len - 1].id != b->list_ref)
+                    html_close_lists(out, open_stack, &open_len, want - 1);
+                bool first_open = true;
+                while (open_len < want) {
+                    bool innermost = open_len == want - 1;
+                    const char *tag = innermost && b->numbered ? "ol" : "ul";
+                    fputc('<', out);
+                    fputs(tag, out);
+                    if (innermost && b->numbered && b->number > 1)
+                        fprintf(out, " start=\"%u\"", b->number);
+                    fputs(">\n", out);
+                    open_stack[open_len] = (HtmlList){
+                        .tag = tag,
+                        .id = innermost ? b->list_ref : 0,
+                        .in_li = first_open && open_len > 0};
+                    first_open = false;
+                    ++open_len;
+                }
+                const Block *next =
+                    j + 1 < leaf_count ? leaves[j + 1] : NULL;
+                defer_close = next && next->kind == ITEM &&
+                              (next->level > 8 ? 8 : next->level) > level;
+            } else {
+                html_close_lists(out, open_stack, &open_len, 0);
+                if (b->kind == TABLE_ROW && !b->positioned) {
+                    if (!table_open) {
+                        fputs("<table>\n", out);
+                        table_open = true;
+                    }
+                } else if (table_open) {
+                    fputs("</table>\n", out);
+                    table_open = false;
+                }
+            }
+            html_block(out, b, i, j, defer_close);
         }
-        if (open)
-            fprintf(out, "</%s>\n", open);
+        html_close_lists(out, open_stack, &open_len, 0);
+        if (table_open)
+            fputs("</table>\n", out);
         fputs("</section>\n", out);
         if (p->fixed)
             for (size_t j = 0; j < leaf_count; ++j)
                 if (leaves[j]->kind == NOTE)
-                    html_block(out, leaves[j], i, j);
+                    html_block(out, leaves[j], i, j, false);
         free(leaves);
     }
     fputs("</body></html>\n", out);
@@ -392,14 +497,27 @@ static int reading_order(const void *a, const void *b)
     return x->source < y->source ? -1 : x->source > y->source;
 }
 
+static bool row_has_span(const Block *b)
+{
+    for (size_t i = 0; i < b->children_len; ++i)
+        if (b->children[i].colspan > 1 || b->children[i].rowspan > 1 ||
+            b->children[i].covered)
+            return true;
+    return false;
+}
+
 static bool row_join_text(const Block *b, Buffer *out)
 {
     if (!b->children_len)
         return !b->text.len || append(out, b->text.data, b->text.len);
+    bool first = true;
     for (size_t i = 0; i < b->children_len; ++i) {
         const Block *cell = &b->children[i];
-        if (i && !puts_buf(out, "\t"))
+        if (cell->covered)
+            continue;
+        if (!first && !puts_buf(out, "\t"))
             return false;
+        first = false;
         if (cell->text.len) {
             if (!append(out, cell->text.data, cell->text.len))
                 return false;
@@ -439,6 +557,28 @@ static bool textual(FILE *out, Document *d, bool md)
         bool line_started = false;
         for (size_t j = 0; j < leaf_count; ++j) {
             const Block *b = order ? order[j].b : leaves[j];
+            if (md && !order && !table && b->kind == TABLE_ROW &&
+                b->children_len) {
+                bool spanned = false;
+                for (size_t k = j; k < leaf_count &&
+                                    leaves[k]->kind == TABLE_ROW; ++k)
+                    if (row_has_span(leaves[k]))
+                        spanned = true;
+                if (spanned) {
+                    fputs("<table>\n", out);
+                    while (j < leaf_count &&
+                           leaves[j]->kind == TABLE_ROW) {
+                        fputs("<tr>", out);
+                        html_row_cells(out, leaves[j]);
+                        fputs("</tr>\n", out);
+                        found = true;
+                        ++j;
+                    }
+                    fputs("</table>\n\n", out);
+                    --j;
+                    continue;
+                }
+            }
             if (!order && b->kind == TABLE_ROW && b->children_len) {
                 Buffer rowbuf = {0};
                 if (!row_join_text(b, &rowbuf)) {
@@ -483,7 +623,17 @@ static bool textual(FILE *out, Document *d, bool md)
                 fputc('\n', out);
                 table = false;
             }
-            if (b->kind == ITEM) fputs(b->numbered ? "1. " : "- ", out);
+            if (b->kind == ITEM) {
+                unsigned level = b->level > 8 ? 8 : b->level;
+                for (unsigned k = 0; k < level * 2; ++k)
+                    fputc(' ', out);
+                Buffer label = {0};
+                if (block_number_label(b, &label)) {
+                    fprintf(out, "%s", label.data ? (const char *)label.data : "-");
+                    fputs(b->numbered ? ". " : " ", out);
+                }
+                free(label.data);
+            }
             if (b->kind == NOTE) fputs(md ? "> " : "Note: ", out);
             if (b->kind == PICTURE) fputs("Image: ", out);
             if (!md) {

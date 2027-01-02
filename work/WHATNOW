@@ -1,8 +1,16 @@
 WHATNOW
 
-Updated: 2027-01-02, with W14
+Updated: 2027-01-02, with W15
 
 STATE
+
+  0.2.1 on dev (W15): PH02 Word hierarchy. Heading outline levels and
+  paragraph numbering inherit through style ancestry, numbering
+  definitions resolve per-level starts and restarts (including
+  explicit start overrides) into nested LIST containers, and
+  rectangular table merges carry row spans with merged content
+  appearing once in every writer. All 20 routes on the committed
+  fixtures are byte-identical to 0.2.0.
 
   0.2.0 on dev (W14): PH02 opened with the shared semantic model.
   Word content sits in SECTION containers, consecutive list
@@ -69,8 +77,8 @@ STATE
 
 NEXT
 
-  1. PH02 (P02): 0.2.1 — resolve DOCX heading and list inheritance,
-     numbering restarts and merged table cells.
+  1. PH02 (P02): 0.2.2 — bind Word section headers and footers and
+     resolve footnotes, endnotes, bookmarks and links at their anchors.
   2. Record physical VT acceptance of 0.1.0 and 0.1.1 and the 0.1.7
      closing build: run the no-argument prompt in a kernel console,
      convert a fixture to a name with a space, and open the result

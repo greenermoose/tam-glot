@@ -5,9 +5,9 @@ from the signature and the Office package relationship. It builds an
 ordered model of pages, blocks and run spans. Since 0.2.0 the model is
 a tree: Word content sits in SECTION containers (a section spanning a
 page break continues as a new SECTION carrying the same stable id),
-consecutive list paragraphs form LIST containers of ITEM blocks, and
-table rows hold explicit CELL children whose own blocks carry the cell
-content. Every block, note destination and safe link target gets a
+consecutive list paragraphs form LIST containers of ITEM blocks, nested
+under the preceding item, and table rows hold explicit CELL children
+whose own blocks carry the cell content. Every block, note destination and safe link target gets a
 stable document-local id; a footnote or endnote reference is a
 zero-length run at its inline position naming its note's id, and the
 cited note's first block carries that id for writers to link to.
@@ -66,15 +66,19 @@ neither a file nor standard output.
   Transitional OOXML namespace and part identity, including relocated
   parts and relative package targets. It retains paragraph and run
   styling, `xml:space="preserve"` whitespace, tabs, line breaks,
-  explicit page breaks, inline picture order, simple lists (grouped
-  into LIST containers, including lists inside table cells), table
-  cells as explicit CELL blocks with column spans, embedded PNG/JPEG,
+  explicit page breaks, inline picture order, nested lists with
+  resolved numbering (style ancestry for outline levels and paragraph
+  numbering, level starts and restarts including explicit start
+  overrides, lists inside table cells), table cells as explicit CELL
+  blocks with column spans and row spans for rectangular vertical
+  merges, embedded PNG/JPEG,
   and referenced header, footer and note text. A note reference is
   anchored inline (a superscript link in HTML, `[n]` in Markdown) to
   its note; safe links carry a stable document-local anchor id in
   HTML. Unreferenced parts, external media, and unsafe links
-  are kept inert. Section flow, vertical merges, and floating text
-  remain approximate. Headers, footers and referenced notes are
+  are kept inert. Section flow and floating text remain approximate.
+  A vertical merge that does not form a rectangle against the table
+  grid is reported as a loss. Headers, footers and referenced notes are
   collected around the body.
 - PPT follows the current edit and persist directories and draws simple
   positioned shapes and PNG/JPEG pictures. Text may come from the

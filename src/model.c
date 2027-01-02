@@ -182,9 +182,12 @@ size_t block_leaf_count(const Block *blocks, size_t len)
     size_t count = 0;
     for (size_t i = 0; i < len; ++i) {
         const Block *b = &blocks[i];
-        count += (b->kind == SECTION || b->kind == LIST) && b->children_len
-                     ? block_leaf_count(b->children, b->children_len)
-                     : 1;
+        if ((b->kind == SECTION || b->kind == LIST) && b->children_len)
+            count += block_leaf_count(b->children, b->children_len);
+        else if (b->kind == ITEM && b->children_len)
+            count += 1 + block_leaf_count(b->children, b->children_len);
+        else
+            count += 1;
     }
     return count;
 }
@@ -196,8 +199,60 @@ void block_collect_leaves(const Block *blocks, size_t len,
         const Block *b = &blocks[i];
         if ((b->kind == SECTION || b->kind == LIST) && b->children_len)
             block_collect_leaves(b->children, b->children_len, out, used);
-        else
+        else {
             out[(*used)++] = b;
+            if (b->kind == ITEM && b->children_len)
+                block_collect_leaves(b->children, b->children_len, out, used);
+        }
+    }
+}
+
+bool block_number_label(const Block *b, Buffer *out)
+{
+    if (!b->numbered)
+        return puts_buf(out, "-");
+    unsigned value = b->number ? b->number : 1;
+    char tmp[32];
+    switch (b->num_fmt) {
+    case LIST_LOWER_LETTER:
+    case LIST_UPPER_LETTER: {
+        char rev[16];
+        size_t n = 0;
+        unsigned v = value;
+        do {
+            unsigned digit = (v - 1) % 26;
+            rev[n++] = (char)((b->num_fmt == LIST_LOWER_LETTER ? 'a' : 'A') + digit);
+            v = (v - 1) / 26;
+        } while (v && n < sizeof rev);
+        for (size_t i = 0; i < n; ++i)
+            tmp[i] = rev[n - 1 - i];
+        tmp[n] = 0;
+        return puts_buf(out, tmp);
+    }
+    case LIST_LOWER_ROMAN:
+    case LIST_UPPER_ROMAN: {
+        static const struct { unsigned v; const char *s; } table[] = {
+            {1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"},
+            {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"},
+            {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}};
+        unsigned v = value;
+        size_t at = 0;
+        for (size_t i = 0; i < sizeof table / sizeof *table; ++i)
+            while (v >= table[i].v) {
+                const char *s = table[i].s;
+                while (*s && at < sizeof tmp - 1) {
+                    char c = *s++;
+                    tmp[at++] = b->num_fmt == LIST_UPPER_ROMAN
+                                    ? (char)(c - 'a' + 'A') : c;
+                }
+                v -= table[i].v;
+            }
+        tmp[at] = 0;
+        return puts_buf(out, tmp);
+    }
+    default:
+        snprintf(tmp, sizeof tmp, "%u", value);
+        return puts_buf(out, tmp);
     }
 }
 

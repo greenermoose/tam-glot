@@ -345,6 +345,29 @@ static void idmap_free(IdMap *m)
 }
 
 typedef struct {
+    unsigned fmt;
+    long start, restart_after;
+    bool has;
+} NumLevel;
+
+typedef struct {
+    char *id;
+    NumLevel level[9];
+} NumAbs;
+
+typedef struct {
+    char *num_id, *abs_id;
+    long start_override[9];
+    bool has_override[9];
+} NumInst;
+
+typedef struct {
+    char *num_id;
+    long value[9];
+    bool started[9];
+} NumCount;
+
+typedef struct {
     Document *doc;
     Page *page;
     mz_zip_archive zip;
@@ -353,11 +376,31 @@ typedef struct {
     char part[512];
     bool page_break;
     unsigned slide;
-    Block *parent, *section, *list, *list_parent;
-    unsigned list_level, pending_note, note_refs;
-    bool list_numbered;
+    Block *parent, *section;
+    unsigned pending_note, note_refs;
+    Block *lists[9], *last_item[9], *list_parent;
+    char *list_num[9];
+    unsigned list_depth;
+    NumAbs *abstracts;
+    size_t abstracts_len, abstracts_cap;
+    NumInst *nums;
+    size_t nums_len, nums_cap;
+    NumCount *counters;
+    size_t counters_len, counters_cap;
     IdMap *links, *notes;
 } Word;
+
+static void list_reset(Word *w)
+{
+    for (unsigned i = 0; i < 9; ++i) {
+        w->lists[i] = NULL;
+        w->last_item[i] = NULL;
+        free(w->list_num[i]);
+        w->list_num[i] = NULL;
+    }
+    w->list_depth = 0;
+    w->list_parent = NULL;
+}
 
 static bool entry(Word *w, const char *name, Buffer *data)
 {
@@ -555,7 +598,7 @@ static Block *word_block(Word *w, Kind kind)
         if (!w->page)
             return NULL;
         w->page_break = false;
-        w->list = NULL;
+        list_reset(w);
         if (w->parent && w->section) {
             /* A section spanning a page break continues as a new SECTION
                node carrying the same stable id on the new page. Content
@@ -692,30 +735,160 @@ static bool flatten(Buffer *b, Node *n)
     return true;
 }
 
-static bool numbered(Word *w, Node *properties, unsigned level)
+static unsigned num_fmt_of(const char *f)
+{
+    if (!f || !strcmp(f, "bullet") || !strcmp(f, "none"))
+        return LIST_BULLET;
+    if (!strcmp(f, "lowerLetter"))
+        return LIST_LOWER_LETTER;
+    if (!strcmp(f, "upperLetter"))
+        return LIST_UPPER_LETTER;
+    if (!strcmp(f, "lowerRoman"))
+        return LIST_LOWER_ROMAN;
+    if (!strcmp(f, "upperRoman"))
+        return LIST_UPPER_ROMAN;
+    return LIST_DECIMAL;
+}
+
+static bool parse_numbering(Word *w)
 {
     if (!is_w(w->numbering, "numbering"))
-        return false;
-    const char *id = w_val(w_child(properties, "numId"));
-    const char *abstract = NULL;
+        return true;
     for (Node *n = w->numbering->child; n; n = n->next) {
-        const char *key = w_attr(n, "numId");
-        if (is_w(n, "num") && key && id && !strcmp(key, id))
-            abstract = w_val(w_child(n, "abstractNumId"));
-    }
-    for (Node *n = w->numbering->child; n; n = n->next) {
-        const char *key = w_attr(n, "abstractNumId");
-        if (!is_w(n, "abstractNum") || !key || !abstract || strcmp(key, abstract))
-            continue;
-        for (Node *l = n->child; l; l = l->next) {
-            const char *index = w_attr(l, "ilvl");
-            if (is_w(l, "lvl") && index && strtoul(index, NULL, 10) == level) {
-                const char *f = w_val(w_child(l, "numFmt"));
-                return f && strcmp(f, "bullet") && strcmp(f, "none");
+        if (is_w(n, "abstractNum")) {
+            const char *id = w_attr(n, "abstractNumId");
+            if (!id)
+                continue;
+            if (!grow((void **)&w->abstracts, &w->abstracts_cap,
+                      w->abstracts_len + 1, sizeof(*w->abstracts)))
+                return failure(w->doc, "out of memory");
+            NumAbs *a = &w->abstracts[w->abstracts_len++];
+            *a = (NumAbs){0};
+            if (!(a->id = strdup(id)))
+                return failure(w->doc, "out of memory");
+            for (unsigned i = 0; i < 9; ++i)
+                a->level[i].restart_after = (long)i - 1;
+            for (Node *l = n->child; l; l = l->next) {
+                const char *index = w_attr(l, "ilvl");
+                if (!is_w(l, "lvl") || !index)
+                    continue;
+                unsigned long level = strtoul(index, NULL, 10);
+                if (level > 8)
+                    continue;
+                NumLevel *d = &a->level[level];
+                d->has = true;
+                d->fmt = num_fmt_of(w_val(w_child(l, "numFmt")));
+                const char *start = w_val(w_child(l, "start"));
+                d->start = start ? strtol(start, NULL, 10) : 1;
+                const char *restart = w_val(w_child(l, "lvlRestart"));
+                if (restart) {
+                    long after = strtol(restart, NULL, 10);
+                    d->restart_after = after > 0 ? after - 1 : -1;
+                }
+            }
+        } else if (is_w(n, "num")) {
+            const char *id = w_attr(n, "numId");
+            if (!id)
+                continue;
+            if (!grow((void **)&w->nums, &w->nums_cap, w->nums_len + 1,
+                      sizeof(*w->nums)))
+                return failure(w->doc, "out of memory");
+            NumInst *inst = &w->nums[w->nums_len++];
+            *inst = (NumInst){0};
+            const char *abs_id = w_val(w_child(n, "abstractNumId"));
+            if (!(inst->num_id = strdup(id)) ||
+                !(inst->abs_id = strdup(abs_id ? abs_id : "")))
+                return failure(w->doc, "out of memory");
+            for (Node *l = n->child; l; l = l->next) {
+                const char *index = w_attr(l, "ilvl");
+                if (!is_w(l, "lvlOverride") || !index)
+                    continue;
+                unsigned long level = strtoul(index, NULL, 10);
+                if (level > 8)
+                    continue;
+                const char *start = w_val(w_child(l, "startOverride"));
+                if (start) {
+                    inst->has_override[level] = true;
+                    inst->start_override[level] = strtol(start, NULL, 10);
+                }
             }
         }
     }
-    return false;
+    return true;
+}
+
+static void numbering_free(Word *w)
+{
+    for (size_t i = 0; i < w->abstracts_len; ++i)
+        free(w->abstracts[i].id);
+    free(w->abstracts);
+    for (size_t i = 0; i < w->nums_len; ++i) {
+        free(w->nums[i].num_id);
+        free(w->nums[i].abs_id);
+    }
+    free(w->nums);
+    for (size_t i = 0; i < w->counters_len; ++i)
+        free(w->counters[i].num_id);
+    free(w->counters);
+}
+
+typedef struct {
+    bool item, numbered;
+    unsigned fmt, number;
+    const char *num_id;
+} NumResult;
+
+static bool num_resolve(Word *w, Node *properties, unsigned level,
+                        NumResult *out)
+{
+    *out = (NumResult){0};
+    const char *id = w_val(w_child(properties, "numId"));
+    if (!id || !strcmp(id, "0"))
+        return true;
+    out->item = true;
+    out->num_id = id;
+    out->fmt = LIST_BULLET;
+    NumInst *inst = NULL;
+    for (size_t i = 0; i < w->nums_len; ++i)
+        if (!strcmp(w->nums[i].num_id, id))
+            inst = &w->nums[i];
+    NumAbs *abs = NULL;
+    if (inst)
+        for (size_t i = 0; i < w->abstracts_len; ++i)
+            if (!strcmp(w->abstracts[i].id, inst->abs_id))
+                abs = &w->abstracts[i];
+    if (!abs || !abs->level[level].has)
+        return true;
+    NumLevel *d = &abs->level[level];
+    out->fmt = d->fmt;
+    if (d->fmt == LIST_BULLET)
+        return true;
+    out->numbered = true;
+    NumCount *c = NULL;
+    for (size_t i = 0; i < w->counters_len; ++i)
+        if (!strcmp(w->counters[i].num_id, id))
+            c = &w->counters[i];
+    if (!c) {
+        if (!grow((void **)&w->counters, &w->counters_cap,
+                  w->counters_len + 1, sizeof(*w->counters)))
+            return failure(w->doc, "out of memory");
+        c = &w->counters[w->counters_len++];
+        *c = (NumCount){0};
+        if (!(c->num_id = strdup(id)))
+            return failure(w->doc, "out of memory");
+    }
+    if (!c->started[level]) {
+        c->value[level] = inst->has_override[level]
+                              ? inst->start_override[level] : d->start;
+        c->started[level] = true;
+    } else {
+        ++c->value[level];
+    }
+    for (unsigned m = level + 1; m < 9; ++m)
+        if (c->started[m] && abs->level[m].restart_after == (long)level)
+            c->started[m] = false;
+    out->number = c->value[level] < 1 ? 1 : (unsigned)c->value[level];
+    return true;
 }
 
 typedef struct {
@@ -723,9 +896,20 @@ typedef struct {
     unsigned style, level, color;
     double size;
     bool numbered, has_color;
+    unsigned number, num_fmt;
+    const char *num_id;
     Block *cur;
     bool used_kind;
 } ParaState;
+
+static bool list_slot_clear(Word *w, unsigned at)
+{
+    w->lists[at] = NULL;
+    w->last_item[at] = NULL;
+    free(w->list_num[at]);
+    w->list_num[at] = NULL;
+    return true;
+}
 
 static Block *para_block(Word *w, ParaState *ps)
 {
@@ -734,23 +918,59 @@ static Block *para_block(Word *w, ParaState *ps)
     Kind k = ps->used_kind && ps->kind == ITEM ? PARAGRAPH : ps->kind;
     Block *b;
     if (k == ITEM) {
-        if (!w->list || w->list_parent != w->parent ||
-            w->list_level != ps->level || w->list_numbered != ps->numbered) {
-            Block *list = word_block(w, LIST);
+        unsigned level = ps->level > 8 ? 8 : ps->level;
+        if (w->list_parent != w->parent || !w->lists[0]) {
+            list_reset(w);
+            w->list_parent = w->parent;
+        }
+        if (w->list_depth > level + 1) {
+            for (unsigned i = level + 1; i < w->list_depth; ++i)
+                list_slot_clear(w, i);
+            w->list_depth = level + 1;
+        }
+        if (w->list_depth == level + 1 && w->lists[level]) {
+            const char *have = w->list_num[level];
+            bool same = (have == ps->num_id) ||
+                        (have && ps->num_id && !strcmp(have, ps->num_id));
+            if (!same) {
+                list_slot_clear(w, level);
+                w->list_depth = level;
+            }
+        }
+        while (w->list_depth <= level) {
+            unsigned at = w->list_depth;
+            Block *list;
+            if (at == 0)
+                list = word_block(w, LIST);
+            else {
+                if (!w->last_item[at - 1])
+                    break;
+                list = child_add(w->doc, w->last_item[at - 1], LIST);
+            }
             if (!list)
                 return NULL;
-            w->list = list;
-            w->list_parent = w->parent;
-            w->list_level = ps->level;
-            w->list_numbered = ps->numbered;
-            list->level = ps->level;
-            list->numbered = ps->numbered;
+            list->level = at == level ? ps->level : at;
+            list->numbered = at == level ? ps->numbered : false;
+            list->num_fmt = at == level ? ps->num_fmt : LIST_BULLET;
+            if (at == level && ps->num_id &&
+                !(w->list_num[at] = strdup(ps->num_id)))
+                return NULL;
+            w->lists[at] = list;
+            w->list_depth++;
         }
-        b = child_add(w->doc, w->list, ITEM);
-        if (!b)
-            return NULL;
+        if (w->list_depth <= level || !w->lists[level]) {
+            b = word_block(w, ITEM);
+            if (!b)
+                return NULL;
+        } else {
+            b = child_add(w->doc, w->lists[level], ITEM);
+            if (!b)
+                return NULL;
+            b->list_ref = w->lists[level]->id;
+            w->last_item[level] = b;
+        }
     } else {
-        w->list = NULL;
+        list_reset(w);
         b = word_block(w, k);
         if (!b)
             return NULL;
@@ -760,6 +980,8 @@ static Block *para_block(Word *w, ParaState *ps)
     b->color = ps->color;
     b->size = ps->size;
     b->numbered = k == ITEM ? ps->numbered : false;
+    b->number = k == ITEM ? ps->number : 0;
+    b->num_fmt = k == ITEM ? ps->num_fmt : LIST_BULLET;
     b->has_color = ps->has_color;
     if (w->pending_note && k == NOTE) {
         b->note_id = w->pending_note;
@@ -882,7 +1104,7 @@ static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool p
             size_t before_nodes = w->doc->nodes;
             if (!image(w, v))
                 return false;
-            w->list = NULL;
+            list_reset(w);
             if (w->page != before_page || w->doc->nodes > before_nodes) {
                 ps->cur = NULL;
                 start = 0;
@@ -942,9 +1164,20 @@ static bool inlines(Word *w, ParaState *ps, Node *n, const char *target, bool pr
     return true;
 }
 
+static Node *style_chain_ppr(Node *styles, Node *s, const char *name)
+{
+    for (unsigned depth = 0; s && depth < 32; ++depth) {
+        Node *found = w_child(w_child(s, "pPr"), name);
+        if (found)
+            return found;
+        s = style(styles, w_val(w_child(s, "basedOn")));
+    }
+    return NULL;
+}
+
 static bool paragraph(Word *w, Node *n, Kind kind, bool preserve)
 {
-    Node *p = w_child(n, "pPr"), *num = w_child(p, "numPr");
+    Node *p = w_child(n, "pPr");
     Node *pbb = w_child(p, "pageBreakBefore");
     if (pbb && on(pbb))
         w->page_break = true;
@@ -955,29 +1188,214 @@ static bool paragraph(Word *w, Node *n, Kind kind, bool preserve)
     run_style(&base, w_child(p, "rPr"));
     const char *outline = w_val(w_child(p, "outlineLvl"));
     if (!outline)
-        outline = w_val(w_child(w_child(s, "pPr"), "outlineLvl"));
+        outline = w_val(style_chain_ppr(w->styles, s, "outlineLvl"));
+    NumResult num = {0};
+    bool have_num = false;
+    if (kind == PARAGRAPH && !outline &&
+        !(id && !strncasecmp(id, "Heading", 7))) {
+        Node *num_node = w_child(p, "numPr");
+        if (!num_node)
+            num_node = style_chain_ppr(w->styles, s, "numPr");
+        if (num_node) {
+            const char *l = w_val(w_child(num_node, "ilvl"));
+            unsigned long level = l ? strtoul(l, NULL, 10) : 0;
+            if (level > 8) {
+                loss(w->doc, "DOCX list level exceeds the supported range");
+                level = 8;
+            }
+            if (!num_resolve(w, num_node, (unsigned)level, &num))
+                return false;
+            have_num = num.item;
+            if (have_num)
+                base.level = (unsigned)level;
+        }
+    }
     if (kind == PARAGRAPH && (outline || (id && !strncasecmp(id, "Heading", 7)))) {
         base.kind = HEADING;
         long value = outline ? strtol(outline, NULL, 10) : strtol(id + 7, NULL, 10);
         if (outline && value >= 0 && value < 6)
             ++value;
         base.level = value >= 1 && value <= 6 ? (unsigned)value : 1;
-    } else if (kind == PARAGRAPH && num) {
+    } else if (kind == PARAGRAPH && have_num) {
         base.kind = ITEM;
-        const char *l = w_val(w_child(num, "ilvl"));
-        base.level = l ? (unsigned)strtoul(l, NULL, 10) : 0;
-        base.numbered = numbered(w, num, base.level);
+        base.numbered = num.numbered;
+        base.number = num.number;
+        base.num_fmt = num.fmt;
     }
     ParaState ps = {
         .kind = base.kind, .style = base.style, .level = base.level,
         .color = base.color, .size = base.size, .numbered = base.numbered,
-        .has_color = base.has_color
+        .has_color = base.has_color, .number = base.number,
+        .num_fmt = base.num_fmt, .num_id = num.num_id
     };
     if (!inlines(w, &ps, n->child, NULL, space_preserved(n, preserve)))
         return false;
     if (w_child(p, "sectPr"))
         w->page_break = true;
     return true;
+}
+
+typedef struct {
+    unsigned origin_id; /* stable block id; Block pointers move on realloc */
+    unsigned origin_col;
+    bool continued;
+} GridCol;
+
+static Block *find_by_id(Block *blocks, size_t len, unsigned id)
+{
+    for (size_t i = 0; i < len; ++i) {
+        if (blocks[i].id == id)
+            return &blocks[i];
+        Block *found = find_by_id(blocks[i].children,
+                                  blocks[i].children_len, id);
+        if (found)
+            return found;
+    }
+    return NULL;
+}
+
+static Block *origin_block(Word *w, unsigned id)
+{
+    if (!id)
+        return NULL;
+    for (size_t i = 0; i < w->doc->len; ++i) {
+        Block *found = find_by_id(w->doc->pages[i].blocks,
+                                  w->doc->pages[i].len, id);
+        if (found)
+            return found;
+    }
+    return NULL;
+}
+
+static bool grid_ensure(Word *w, GridCol **grid, size_t *len, size_t *cap,
+                        unsigned columns)
+{
+    if (columns <= *len)
+        return true;
+    if (columns > 512)
+        return failure(w->doc, "DOCX table exceeds the supported column range");
+    if (!grow((void **)grid, cap, columns, sizeof(**grid)))
+        return failure(w->doc, "out of memory");
+    for (size_t i = *len; i < columns; ++i)
+        (*grid)[i] = (GridCol){0};
+    *len = columns;
+    return true;
+}
+
+static bool blocks(Word *w, Node *parent, Kind kind, bool preserve);
+
+static bool table_blocks(Word *w, Node *tbl, Kind kind, bool preserve)
+{
+    list_reset(w);
+    GridCol *grid = NULL;
+    size_t grid_len = 0, grid_cap = 0;
+    bool ok = true;
+    for (Node *r = tbl->child; r && ok; r = r->next) {
+        if (!is_w(r, "tr"))
+            continue;
+        for (size_t i = 0; i < grid_len; ++i)
+            grid[i].continued = false;
+        Block *row = word_block(w, TABLE_ROW);
+        if (!row)
+            return false;
+        unsigned col = 0;
+        for (Node *c = r->child; c && ok; c = c->next) {
+            if (!is_w(c, "tc"))
+                continue;
+            Node *tcpr = w_child(c, "tcPr");
+            const char *span = w_val(w_child(tcpr, "gridSpan"));
+            unsigned long count = span ? strtoul(span, NULL, 10) : 1;
+            if (count > 512) {
+                loss(w->doc, "DOCX table column span exceeds the supported range");
+                count = 512;
+            }
+            unsigned width = count > 0 ? (unsigned)count : 1;
+            Node *vm = w_child(tcpr, "vMerge");
+            const char *vmval = vm ? w_val(vm) : NULL;
+            bool restart = vm && vmval && !strcmp(vmval, "restart");
+            bool continuation = vm && !restart;
+            /* A normal cell at a covered column ends the merge: skip the
+               covered slots without extending the span. Only an explicit
+               continuation cell extends it. */
+            while (!continuation && col < grid_len && grid[col].origin_id &&
+                   !grid[col].continued) {
+                grid[col].continued = true;
+                ++col;
+            }
+            if (col >= 512) {
+                loss(w->doc, "DOCX table exceeds the supported column range");
+                continue;
+            }
+            if (width > 512 - col)
+                width = 512 - col;
+            if (!grid_ensure(w, &grid, &grid_len, &grid_cap, col + width)) {
+                ok = false;
+                break;
+            }
+            if (continuation) {
+                unsigned origin_id = grid[col].origin_id;
+                Block *origin = origin_block(w, origin_id);
+                bool rectangular = origin && grid[col].origin_col == col &&
+                                   origin->colspan == width;
+                if (rectangular)
+                    for (unsigned k = col; k < col + width; ++k)
+                        if (grid[k].origin_id != origin_id ||
+                            grid[k].origin_col != col)
+                            rectangular = false;
+                if (!rectangular)
+                    loss(w->doc,
+                         "DOCX vertically merged cell does not form a rectangle");
+                if (origin)
+                    origin->rowspan++;
+                Block *cell = child_add(w->doc, row, CELL);
+                if (!cell) {
+                    ok = false;
+                    break;
+                }
+                cell->colspan = width;
+                cell->covered = true;
+                for (unsigned k = col; k < col + width; ++k) {
+                    grid[k].origin_id = origin_id;
+                    grid[k].origin_col = col;
+                    grid[k].continued = true;
+                }
+                col += width;
+                continue;
+            }
+            Block *cell = child_add(w->doc, row, CELL);
+            if (!cell) {
+                ok = false;
+                break;
+            }
+            cell->colspan = width;
+            cell->rowspan = 1;
+            Block *save_parent = w->parent;
+            w->parent = cell;
+            list_reset(w);
+            ok = blocks(w, c, kind, preserve);
+            w->parent = save_parent;
+            list_reset(w);
+            if (!ok)
+                break;
+            /* Keep the cell's own text as its flattened content
+               for writers that consume cells as plain text. */
+            if (!block_flat_text(cell, &cell->text)) {
+                ok = false;
+                break;
+            }
+            for (unsigned k = col; k < col + width; ++k) {
+                grid[k].origin_id = restart ? cell->id : 0;
+                grid[k].origin_col = col;
+                grid[k].continued = restart;
+            }
+            col += width;
+        }
+        for (size_t i = 0; i < grid_len; ++i)
+            if (grid[i].origin_id && !grid[i].continued)
+                grid[i].origin_id = 0;
+    }
+    free(grid);
+    return ok;
 }
 
 static bool blocks(Word *w, Node *parent, Kind kind, bool preserve)
@@ -988,39 +1406,8 @@ static bool blocks(Word *w, Node *parent, Kind kind, bool preserve)
             if (!paragraph(w, n, kind, p))
                 return false;
         } else if (is_w(n, "tbl")) {
-            w->list = NULL;
-            for (Node *r = n->child; r; r = r->next) {
-                if (!is_w(r, "tr"))
-                    continue;
-                Block *b = word_block(w, TABLE_ROW);
-                if (!b)
-                    return false;
-                for (Node *c = r->child; c; c = c->next) {
-                    if (!is_w(c, "tc"))
-                        continue;
-                    Block *cell = child_add(w->doc, b, CELL);
-                    if (!cell)
-                        return false;
-                    Node *tcpr = w_child(c, "tcPr");
-                    const char *span = w_val(w_child(tcpr, "gridSpan"));
-                    unsigned long count = span ? strtoul(span, NULL, 10) : 1;
-                    cell->colspan = count > 0 && count <= 512 ? (unsigned)count : 1;
-                    if (w_child(tcpr, "vMerge"))
-                        loss(w->doc, "DOCX vertically merged cell represented as a plain cell");
-                    Block *save_parent = w->parent;
-                    w->parent = cell;
-                    w->list = NULL;
-                    bool ok = blocks(w, c, kind, p);
-                    w->parent = save_parent;
-                    w->list = NULL;
-                    if (!ok)
-                        return false;
-                    /* Keep the cell's own text as its flattened content
-                       for writers that consume cells as plain text. */
-                    if (!block_flat_text(cell, &cell->text))
-                        return false;
-                }
-            }
+            if (!table_blocks(w, n, kind, p))
+                return false;
         } else if (is_w(n, "sdt") || is_w(n, "sdtContent")) {
             if (!blocks(w, n, kind, p))
                 return false;
@@ -1531,6 +1918,8 @@ bool read_office(Document *d, const Buffer *in, Format required)
     }
     w.styles = related(&w, "styles");
     w.numbering = related(&w, "numbering");
+    if (!parse_numbering(&w))
+        goto done;
     Node *body = w_child(main, "body");
     Node *paper = w_child(w_child(body, "sectPr"), "pgSz");
     const char *width = w_attr(paper, "w"), *height = w_attr(paper, "h");
@@ -1551,12 +1940,14 @@ bool read_office(Document *d, const Buffer *in, Format required)
         ok = blocks(&w, body, PARAGRAPH, root_preserve);
     w.parent = NULL;
     w.section = NULL;
-    w.list = NULL;
+    list_reset(&w);
     ok = ok &&
          word_notes(&w, body, "footnoteReference", "footnotes", "footnotes", "footnote") &&
          word_notes(&w, body, "endnoteReference", "endnotes", "endnotes", "endnote") &&
          word_headers(&w, body, "footerReference", "footer", "ftr");
 done:
+    list_reset(&w);
+    numbering_free(&w);
     idmap_free(w.links);
     idmap_free(w.notes);
     tree_free(package);
