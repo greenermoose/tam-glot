@@ -592,6 +592,87 @@ grep -Fq 'Nested seven' "$tmp/hierarchy.roundtrip.txt"
 grep -Fq 'Merged cell' "$tmp/hierarchy.roundtrip.txt"
 test "$(grep -c 'Merged cell' "$tmp/hierarchy.roundtrip.txt")" = 1
 
+# Word sections and references (0.2.2): each section carries its own
+# headers and footers (the second inherits its header), first/even
+# variants and unused parts stay out of the flowing text, a repeated
+# footnote resolves to one note, and bookmarks, fields and revisions
+# keep the visible default view. The unsafe link is a reported loss.
+"${LUA:-lua}" "$here/sections-fixtures.lua" "$tmp"
+"$glot" "$tmp/sections.docx" >"$tmp/sections.txt" 2>"$tmp/sections.err"
+grep -Fq 'unsafe DOCX link skipped' "$tmp/sections.err"
+test "$(grep -c '^Header one$' "$tmp/sections.txt")" = 2
+test "$(grep -c '^Footer one$' "$tmp/sections.txt")" = 1
+test "$(grep -c '^Footer two$' "$tmp/sections.txt")" = 1
+if grep -Fq 'DECOY' "$tmp/sections.txt"; then
+    fail "unused, first/even, separator or deleted content leaked into text"
+fi
+grep -Fq 'Inserted words' "$tmp/sections.txt"
+grep -Fq 'Cached field text' "$tmp/sections.txt"
+if grep -Fq 'PAGE' "$tmp/sections.txt"; then
+    fail "field instruction leaked into text"
+fi
+CHECK_FILE="$tmp/sections.txt" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local txt = f:read("*a")
+f:close()
+local order = {"Header one", "Section one body", "Section one last para",
+    "Footer one", "Header one", "Section two body",
+    "Section two last para", "Footer two", "Repeated note text",
+    "End note text"}
+local at = 0
+for _, s in ipairs(order) do
+    local found = assert(txt:find(s, at + 1, true), "missing or out of order: " .. s)
+    at = found
+end
+'
+"$glot" "$tmp/sections.docx" -t md >"$tmp/sections.md" 2>"$tmp/sections.err"
+grep -Fq 'Section one body[1] and again[2]' "$tmp/sections.md"
+grep -Eq '\[ Jump to target\]\(<#bm-[0-9]+>\)' "$tmp/sections.md"
+grep -Fq '[ External link](<https://example.com/sections>)' "$tmp/sections.md"
+grep -Fq 'Unsafe link text' "$tmp/sections.md"
+if grep -Fq 'javascript:' "$tmp/sections.md"; then
+    fail "unsafe link target leaked into Markdown"
+fi
+"$glot" "$tmp/sections.docx" -o "$tmp/sections.html" 2>"$tmp/sections.err"
+grep -Fq 'href="https://example.com/sections"' "$tmp/sections.html"
+CHECK_FILE="$tmp/sections.html" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local html = f:read("*a")
+f:close()
+if html:find("DECOY", 1, true) then error("decoy content leaked into HTML") end
+local seen = {}
+for id in html:gmatch(" id=\"([^\"]+)\"") do
+    if seen[id] then error("duplicate HTML id: " .. id) end
+    seen[id] = true
+end
+local bm = assert(html:match("href=\"#bm%-(%d+)\""), "internal link does not target a bookmark id")
+assert(seen["bm-" .. bm], "bookmark target missing for its link")
+for note in html:gmatch("href=\"#note-(%d+)\"") do
+    assert(seen["note-" .. note], "note destination missing for its reference")
+end
+local order = {"Header one", "Section one body", "Section one last para",
+    "Footer one", "Header one", "Section two body",
+    "Section two last para", "Footer two", "Repeated note text",
+    "End note text"}
+local at = 0
+for _, s in ipairs(order) do
+    local found = assert(html:find(s, at + 1, true), "missing or out of order: " .. s)
+    at = found
+end
+'
+if "$glot" --strict "$tmp/sections.docx" >"$tmp/sections-strict.out" 2>"$tmp/sections-strict.err"; then
+    fail "strict mode accepted the unsafe-link sections fixture"
+else
+    test "$?" = 3
+fi
+test ! -s "$tmp/sections-strict.out"
+"$glot" "$tmp/sections.docx" -t pdf -o "$tmp/sections.pdf" 2>"$tmp/sections.err"
+"$glot" "$tmp/sections.pdf" -t txt >"$tmp/sections-roundtrip.txt" 2>"$tmp/sections.err"
+test "$(grep -c '^Header one$' "$tmp/sections-roundtrip.txt")" = 2
+grep -Fq 'Footer two' "$tmp/sections-roundtrip.txt"
+grep -Fq 'Repeated note text' "$tmp/sections-roundtrip.txt"
+test "$(grep -c 'Repeated note text' "$tmp/sections-roundtrip.txt")" = 1
+
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
 "${LUA:-lua}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
 printf '%s\n' 'Conversion matrix, CLI and pipeline checks passed'

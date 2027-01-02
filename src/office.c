@@ -314,6 +314,16 @@ typedef struct {
     size_t len, cap, vcap;
 } IdMap;
 
+static unsigned idmap_find(IdMap *m, const char *key)
+{
+    if (!m || !key)
+        return 0;
+    for (size_t i = 0; i < m->len; ++i)
+        if (!strcmp(m->keys[i], key))
+            return m->vals[i];
+    return 0;
+}
+
 static unsigned idmap_id(IdMap *m, Document *d, const char *key)
 {
     if (!m || !key)
@@ -372,12 +382,14 @@ typedef struct {
     Page *page;
     mz_zip_archive zip;
     size_t extracted;
-    Node *styles, *rels, *numbering;
+    Node *styles, *rels, *numbering, *settings;
     char part[512];
     bool page_break;
     unsigned slide;
     Block *parent, *section;
     unsigned pending_note, note_refs;
+    unsigned pending_bookmark;
+    bool even_headers;
     Block *lists[9], *last_item[9], *list_parent;
     char *list_num[9];
     unsigned list_depth;
@@ -387,7 +399,7 @@ typedef struct {
     size_t nums_len, nums_cap;
     NumCount *counters;
     size_t counters_len, counters_cap;
-    IdMap *links, *notes;
+    IdMap *links, *notes, *bookmarks, *bookmark_seen;
 } Word;
 
 static void list_reset(Word *w)
@@ -911,6 +923,17 @@ static bool list_slot_clear(Word *w, unsigned at)
     return true;
 }
 
+static bool append_anchor_run(Block *b, unsigned bookmark_id)
+{
+    if (b->runs_len >= 100000 ||
+        !grow((void **)&b->runs, &b->runs_cap, b->runs_len + 1, sizeof(Run)))
+        return false;
+    Run *r = &b->runs[b->runs_len++];
+    *r = (Run){.start = b->text.len, .end = b->text.len,
+               .bookmark_id = bookmark_id};
+    return true;
+}
+
 static Block *para_block(Word *w, ParaState *ps)
 {
     if (ps->cur)
@@ -987,9 +1010,36 @@ static Block *para_block(Word *w, ParaState *ps)
         b->note_id = w->pending_note;
         w->pending_note = 0;
     }
+    if (w->pending_bookmark) {
+        unsigned bm = w->pending_bookmark;
+        w->pending_bookmark = 0;
+        if (!append_anchor_run(b, bm))
+            return NULL;
+    }
     ps->cur = b;
     ps->used_kind = true;
     return b;
+}
+
+/* Stable id for a bookmark target, assigned once per name; 0 when the
+   name was already anchored or cannot be recorded. */
+static unsigned bookmark_id_for(Word *w, const char *name)
+{
+    if (!name || !*name || idmap_find(w->bookmark_seen, name))
+        return 0;
+    unsigned id = idmap_id(w->bookmarks, w->doc, name);
+    if (!id || !idmap_id(w->bookmark_seen, w->doc, name))
+        return 0;
+    return id;
+}
+
+static bool bookmark_anchor(Word *w, ParaState *ps, const char *name)
+{
+    unsigned id = bookmark_id_for(w, name);
+    if (!id)
+        return true;
+    Block *b = para_block(w, ps);
+    return b && append_anchor_run(b, id);
 }
 
 static bool flush_run(Block *b, size_t start, const Block *sv, const char *target,
@@ -1138,7 +1188,14 @@ static bool inlines(Word *w, ParaState *ps, Node *n, const char *target, bool pr
                 }
                 href = (char *)ref.data;
             } else if (!href && anchor) {
-                if (!puts_buf(&ref, "#") || !puts_buf(&ref, anchor)) {
+                unsigned bm = idmap_find(w->bookmarks, anchor);
+                char bm_target[40];
+                const char *name = anchor;
+                if (bm) {
+                    snprintf(bm_target, sizeof bm_target, "bm-%u", bm);
+                    name = bm_target;
+                }
+                if (!puts_buf(&ref, "#") || !puts_buf(&ref, name)) {
                     free(ref.data);
                     return false;
                 }
@@ -1155,9 +1212,19 @@ static bool inlines(Word *w, ParaState *ps, Node *n, const char *target, bool pr
             free(ref.data);
             if (!ok)
                 return false;
-        } else if (is_w(n, "ins") || is_w(n, "sdt") || is_w(n, "sdtContent") ||
-                   is_w(n, "fldSimple") || is_w(n, "smartTag")) {
+        } else if (is_w(n, "ins") || is_w(n, "moveTo") || is_w(n, "sdt") ||
+                   is_w(n, "sdtContent") || is_w(n, "fldSimple") ||
+                   is_w(n, "smartTag")) {
+            /* Inserted content is part of the default view. A complex
+               field's cached result runs are likewise kept: word_run
+               skips fldChar and instrText, so only the result shows. */
             if (!inlines(w, ps, n->child, target, p))
+                return false;
+        } else if (is_w(n, "del") || is_w(n, "moveFrom")) {
+            /* Deleted content is outside the default view. */
+            continue;
+        } else if (is_w(n, "bookmarkStart")) {
+            if (!bookmark_anchor(w, ps, w_attr(n, "name")))
                 return false;
         }
     }
@@ -1230,8 +1297,12 @@ static bool paragraph(Word *w, Node *n, Kind kind, bool preserve)
     };
     if (!inlines(w, &ps, n->child, NULL, space_preserved(n, preserve)))
         return false;
-    if (w_child(p, "sectPr"))
-        w->page_break = true;
+    Node *sect = w_child(p, "sectPr");
+    if (sect) {
+        const char *type = w_val(w_child(sect, "type"));
+        if (!type || strcmp(type, "continuous"))
+            w->page_break = true;
+    }
     return true;
 }
 
@@ -1408,9 +1479,16 @@ static bool blocks(Word *w, Node *parent, Kind kind, bool preserve)
         } else if (is_w(n, "tbl")) {
             if (!table_blocks(w, n, kind, p))
                 return false;
-        } else if (is_w(n, "sdt") || is_w(n, "sdtContent")) {
+        } else if (is_w(n, "sdt") || is_w(n, "sdtContent") ||
+                   is_w(n, "ins") || is_w(n, "moveTo")) {
             if (!blocks(w, n, kind, p))
                 return false;
+        } else if (is_w(n, "del") || is_w(n, "moveFrom")) {
+            continue;
+        } else if (is_w(n, "bookmarkStart")) {
+            unsigned bm = bookmark_id_for(w, w_attr(n, "name"));
+            if (bm)
+                w->pending_bookmark = bm;
         } else if (is_w(n, "altChunk")) {
             loss(w->doc, "DOCX alternate content skipped");
         }
@@ -1485,22 +1563,195 @@ static bool word_subpart_blocks(Word *w, const char *path, const char *root_name
     return ok;
 }
 
-static bool word_headers(Word *w, Node *body, const char *ref_elem,
-                         const char *rel_type, const char *root_name)
+static bool word_subpart_into(Word *w, const char *path, const char *root_name,
+                              Kind kind, unsigned role, bool hidden,
+                              Block *section)
 {
-    StrList rids = {0}, seen = {0};
-    bool ok = collect_refs(body, ref_elem, true, &rids);
-    for (size_t i = 0; ok && i < rids.len; ++i) {
-        char path[512];
-        Node *r = rel(w->rels, rids.items[i], rel_type);
-        if (!r || !part_path(path, w->part, r) || strlist_has(&seen, path))
-            continue;
-        ok = strlist_add(&seen, path) &&
-             word_subpart_blocks(w, path, root_name, NULL, PARAGRAPH);
-    }
-    strlist_free(&rids);
-    strlist_free(&seen);
+    Block *box = child_add(w->doc, section, kind);
+    if (!box)
+        return false;
+    box->role = role;
+    box->hidden = hidden;
+    Word sub = *w;
+    snprintf(sub.part, sizeof sub.part, "%s", path);
+    sub.rels = part_rels(&sub, path);
+    Node *root = xml(&sub, path);
+    sub.parent = box;
+    sub.section = NULL;
+    bool ok = root && is_w(root, root_name) &&
+              blocks(&sub, root, PARAGRAPH, false);
+    w->page = sub.page;
+    w->page_break = sub.page_break;
+    w->extracted = sub.extracted;
+    tree_free(sub.rels);
+    tree_free(root);
     return ok;
+}
+
+typedef struct {
+    char path[512];
+    bool have;
+} SecPart;
+
+/* Resolve one header/footer kind for a section: each role starts from the
+   previous section's part (linked-to-previous inheritance) and is replaced
+   by this section's own reference of that role when it has one. */
+static void resolve_secparts(Word *w, Node *sectPr, const char *elem,
+                             const char *rel_type, SecPart cur[3],
+                             const SecPart prev[3])
+{
+    for (unsigned role = 0; role < 3; ++role)
+        cur[role] = prev[role];
+    if (!sectPr)
+        return;
+    for (Node *n = sectPr->child; n; n = n->next) {
+        if (!is_w(n, elem))
+            continue;
+        const char *type = w_attr(n, "type");
+        unsigned role = !type || !strcmp(type, "default")
+                        ? SECTION_ROLE_DEFAULT
+                        : !strcmp(type, "first") ? SECTION_ROLE_FIRST
+                        : !strcmp(type, "even") ? SECTION_ROLE_EVEN : 3;
+        if (role > 2)
+            continue;
+        char path[512];
+        Node *r = rel(w->rels, r_attr(n, "id"), rel_type);
+        if (r && part_path(path, w->part, r)) {
+            snprintf(cur[role].path, sizeof cur[role].path, "%s", path);
+            cur[role].have = true;
+        }
+    }
+}
+
+static bool load_secparts(Word *w, Block *section, const SecPart parts[3],
+                          const char *root_name, Kind kind, bool title_page)
+{
+    unsigned visible = title_page && parts[SECTION_ROLE_FIRST].have
+                       ? SECTION_ROLE_FIRST : SECTION_ROLE_DEFAULT;
+    for (unsigned role = 0; role < 3; ++role) {
+        if (!parts[role].have)
+            continue;
+        if (!word_subpart_into(w, parts[role].path, root_name, kind, role,
+                               role != visible, section))
+            return false;
+    }
+    return true;
+}
+
+static bool body_child(Word *w, Node *n, bool preserve)
+{
+    if (is_w(n, "p"))
+        return paragraph(w, n, PARAGRAPH, preserve);
+    if (is_w(n, "tbl"))
+        return table_blocks(w, n, PARAGRAPH, preserve);
+    if (is_w(n, "sdt") || is_w(n, "sdtContent") || is_w(n, "ins") ||
+        is_w(n, "moveTo"))
+        return blocks(w, n, PARAGRAPH, preserve);
+    if (is_w(n, "del") || is_w(n, "moveFrom") || is_w(n, "sectPr"))
+        return true;
+    if (is_w(n, "bookmarkStart")) {
+        unsigned bm = bookmark_id_for(w, w_attr(n, "name"));
+        if (bm)
+            w->pending_bookmark = bm;
+        return true;
+    }
+    if (is_w(n, "altChunk"))
+        loss(w->doc, "DOCX alternate content skipped");
+    return true;
+}
+
+/* Emit the body one section at a time. A paragraph's pPr sectPr ends the
+   section that paragraph belongs to; a body-level sectPr ends the last.
+   Headers are loaded before the section's content and footers after it,
+   so both sit inside their SECTION in logical order. */
+static bool word_body(Word *w, Node *body, bool preserve)
+{
+    Node **kids = NULL;
+    size_t len = 0, cap = 0;
+    for (Node *n = body->child; n; n = n->next) {
+        if (!grow((void **)&kids, &cap, len + 1, sizeof(*kids))) {
+            free(kids);
+            return false;
+        }
+        kids[len++] = n;
+    }
+    bool bp = space_preserved(body, preserve);
+    SecPart prev_hdr[3], prev_ftr[3];
+    memset(prev_hdr, 0, sizeof prev_hdr);
+    memset(prev_ftr, 0, sizeof prev_ftr);
+    bool ok = true;
+    size_t lo = 0;
+    while (ok && lo < len) {
+        Node *sectPr = NULL;
+        size_t hi = lo, next = len;
+        for (size_t i = lo; i < len; ++i) {
+            hi = i + 1;
+            next = i + 1;
+            if (is_w(kids[i], "sectPr")) {
+                sectPr = kids[i];
+                hi = i;
+                break;
+            }
+            Node *sp = is_w(kids[i], "p")
+                       ? w_child(w_child(kids[i], "pPr"), "sectPr") : NULL;
+            if (sp) {
+                sectPr = sp;
+                break;
+            }
+        }
+        SecPart hdr[3], ftr[3];
+        resolve_secparts(w, sectPr, "headerReference", "header", hdr, prev_hdr);
+        resolve_secparts(w, sectPr, "footerReference", "footer", ftr, prev_ftr);
+        if (w->page_break && w->page && w->page->len) {
+            double width = w->page->width, height = w->page->height;
+            w->page = page_add(w->doc, width, height, false);
+            w->page_break = false;
+            if (!w->page)
+                ok = false;
+        }
+        Block *section = ok ? block_add(w->doc, w->page, SECTION) : NULL;
+        if (!section) {
+            ok = false;
+            break;
+        }
+        unsigned section_id = section->id;
+        Node *tp = sectPr ? w_child(sectPr, "titlePg") : NULL;
+        bool title_page = tp && on(tp);
+        section->title_page = title_page;
+        section->even_headers = w->even_headers;
+        w->section = section;
+        w->parent = section;
+        list_reset(w);
+        ok = load_secparts(w, section, hdr, "hdr", HEADER, title_page);
+        if (ok) {
+            Block *again = origin_block(w, section_id);
+            if (again) {
+                w->section = again;
+                w->parent = again;
+            }
+        }
+        for (size_t i = lo; ok && i < hi; ++i)
+            ok = body_child(w, kids[i], bp);
+        if (ok && w->section)
+            ok = load_secparts(w, w->section, ftr, "ftr", FOOTER, title_page);
+        memcpy(prev_hdr, hdr, sizeof hdr);
+        memcpy(prev_ftr, ftr, sizeof ftr);
+        w->parent = NULL;
+        w->section = NULL;
+        list_reset(w);
+        lo = next;
+    }
+    free(kids);
+    return ok;
+}
+
+static void collect_bookmarks(Word *w, Node *n)
+{
+    for (; n; n = n->next) {
+        if (is_w(n, "bookmarkStart"))
+            idmap_id(w->bookmarks, w->doc, w_attr(n, "name"));
+        collect_bookmarks(w, n->child);
+    }
 }
 
 static bool word_notes(Word *w, Node *body, const char *ref_elem,
@@ -1529,7 +1780,8 @@ static bool word_notes(Word *w, Node *body, const char *ref_elem,
                 continue;
             const char *type = w_attr(n, "type");
             if (type && (!strcmp(type, "separator") ||
-                         !strcmp(type, "continuationSeparator")))
+                         !strcmp(type, "continuationSeparator") ||
+                         !strcmp(type, "continuationNotice")))
                 continue;
             const char *id = w_attr(n, "id");
             if (id && strlist_has(&ids, id)) {
@@ -1887,14 +2139,20 @@ bool read_office(Document *d, const Buffer *in, Format required)
     Word w = {.doc = d};
     w.links = calloc(1, sizeof *w.links);
     w.notes = calloc(1, sizeof *w.notes);
-    if (!w.links || !w.notes) {
+    w.bookmarks = calloc(1, sizeof *w.bookmarks);
+    w.bookmark_seen = calloc(1, sizeof *w.bookmark_seen);
+    if (!w.links || !w.notes || !w.bookmarks || !w.bookmark_seen) {
         idmap_free(w.links);
         idmap_free(w.notes);
+        idmap_free(w.bookmarks);
+        idmap_free(w.bookmark_seen);
         return failure(d, "out of memory");
     }
     if (!mz_zip_reader_init_mem(&w.zip, in->data, in->len, 0)) {
         idmap_free(w.links);
         idmap_free(w.notes);
+        idmap_free(w.bookmarks);
+        idmap_free(w.bookmark_seen);
         return failure(d, "invalid ZIP container");
     }
     Node *package = xml(&w, "_rels/.rels");
@@ -1918,6 +2176,9 @@ bool read_office(Document *d, const Buffer *in, Format required)
     }
     w.styles = related(&w, "styles");
     w.numbering = related(&w, "numbering");
+    w.settings = related(&w, "settings");
+    Node *eo = w.settings ? w_child(w.settings, "evenAndOddHeaders") : NULL;
+    w.even_headers = eo && on(eo);
     if (!parse_numbering(&w))
         goto done;
     Node *body = w_child(main, "body");
@@ -1929,32 +2190,27 @@ bool read_office(Document *d, const Buffer *in, Format required)
     if (y < 72 || y > 14400) y = 792;
     w.page = page_add(d, x, y, false);
     bool root_preserve = space_preserved(main, false);
-    ok = w.page && word_headers(&w, body, "headerReference", "header", "hdr");
-    if (ok) {
-        w.section = block_add(d, w.page, SECTION);
-        ok = w.section != NULL;
-        if (ok)
-            w.parent = w.section;
-    }
-    if (ok)
-        ok = blocks(&w, body, PARAGRAPH, root_preserve);
+    collect_bookmarks(&w, main);
+    ok = w.page && word_body(&w, body, root_preserve);
     w.parent = NULL;
     w.section = NULL;
     list_reset(&w);
     ok = ok &&
          word_notes(&w, body, "footnoteReference", "footnotes", "footnotes", "footnote") &&
-         word_notes(&w, body, "endnoteReference", "endnotes", "endnotes", "endnote") &&
-         word_headers(&w, body, "footerReference", "footer", "ftr");
+         word_notes(&w, body, "endnoteReference", "endnotes", "endnotes", "endnote");
 done:
     list_reset(&w);
     numbering_free(&w);
     idmap_free(w.links);
     idmap_free(w.notes);
+    idmap_free(w.bookmarks);
+    idmap_free(w.bookmark_seen);
     tree_free(package);
     tree_free(main);
     tree_free(w.rels);
     tree_free(w.styles);
     tree_free(w.numbering);
+    tree_free(w.settings);
     mz_zip_reader_end(&w.zip);
     return (ok && !d->fatal) || failure(d, "cannot read Office Open XML package");
 }

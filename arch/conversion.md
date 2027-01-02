@@ -78,8 +78,16 @@ neither a file nor standard output.
   HTML. Unreferenced parts, external media, and unsafe links
   are kept inert. Section flow and floating text remain approximate.
   A vertical merge that does not form a rectangle against the table
-  grid is reported as a loss. Headers, footers and referenced notes are
-  collected around the body.
+  grid is reported as a loss. Headers and footers bind to their own
+  section: default, first-page and even-page references resolve per
+  section with linked-to-previous inheritance, the flowing writers
+  show the default part (the first-page part under titlePg), and
+  the remaining roles are recorded on the section for P03
+  pagination. Referenced notes are collected after the body;
+  separator and continuation notes and unreferenced notes do not
+  appear. Bookmark targets carry stable ids that internal links
+  resolve to, fields keep only their visible cached text, and
+  inserted content is kept while deleted content is dropped.
 - PPT follows the current edit and persist directories and draws simple
   positioned shapes and PNG/JPEG pictures. Text may come from the
   shape or an outline reference. Master styles, rich run styling,

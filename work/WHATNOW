@@ -1,8 +1,19 @@
 WHATNOW
 
-Updated: 2027-01-02, with W15
+Updated: 2027-01-02, with W16
 
 STATE
+
+  0.2.2 on dev (W16): PH02 Word sections and references. The body
+  is emitted one section at a time; each SECTION resolves its
+  default, first and even headers and footers with inheritance
+  from the previous section and carries them inside the section
+  (header before its content, footer after), with titlePg and
+  evenAndOddHeaders applicability recorded for P03. Repeated note
+  references resolve to one note with unique HTML ids, bookmarks
+  anchor internal links, fields keep only cached result text,
+  and inserted/deleted runs follow the default view explicitly.
+  All 20 routes on the committed fixtures are unchanged.
 
   0.2.1 on dev (W15): PH02 Word hierarchy. Heading outline levels and
   paragraph numbering inherit through style ancestry, numbering
@@ -77,8 +88,8 @@ STATE
 
 NEXT
 
-  1. PH02 (P02): 0.2.2 — bind Word section headers and footers and
-     resolve footnotes, endnotes, bookmarks and links at their anchors.
+  1. PH02 (P02): 0.2.3 — resolve slide titles, list levels, notes
+     and safe links through the distinct PPT and PPTX reader paths.
   2. Record physical VT acceptance of 0.1.0 and 0.1.1 and the 0.1.7
      closing build: run the no-argument prompt in a kernel console,
      convert a fixture to a name with a space, and open the result

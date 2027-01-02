@@ -16,7 +16,8 @@ typedef struct {
 
 typedef enum { DOCX, PDF, PPT, PPTX, TEXT, MARKDOWN, HTML, CSS, UNKNOWN } Format;
 typedef enum { PARAGRAPH, HEADING, ITEM, TABLE_ROW, NOTE, PICTURE, RECT,
-               SECTION, LIST, CELL } Kind;
+               SECTION, LIST, CELL, HEADER, FOOTER } Kind;
+enum { SECTION_ROLE_DEFAULT = 0, SECTION_ROLE_FIRST = 1, SECTION_ROLE_EVEN = 2 };
 enum { BOLD = 1, ITALIC = 2, UNDERLINE = 4 };
 enum { LIST_BULLET = 0, LIST_DECIMAL = 1, LIST_LOWER_LETTER = 2,
        LIST_UPPER_LETTER = 3, LIST_LOWER_ROMAN = 4, LIST_UPPER_ROMAN = 5 };
@@ -34,6 +35,7 @@ typedef struct {
     unsigned link_id; /* stable document-local destination id, 0 when unlinked */
     unsigned note_id; /* stable anchor id on a zero-length note-reference run */
     unsigned note_ref; /* 1-based display ordinal of that reference */
+    unsigned bookmark_id; /* stable target id on a zero-length bookmark run */
 } Run;
 
 typedef struct Block Block;
@@ -57,6 +59,9 @@ struct Block {
     double x, y, w, h, size;
     bool positioned, numbered, has_color, hidden;
     bool decorative;   /* fixed object outside the logical content sequence */
+    unsigned role;     /* on a HEADER/FOOTER: SECTION_ROLE_* applicability */
+    bool title_page;   /* on a SECTION: first-page header/footer applies */
+    bool even_headers; /* on a SECTION: even-page header/footer applies */
     int z;             /* paint order among positioned siblings */
     const char *mime;
     Buffer image;

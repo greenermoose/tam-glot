@@ -143,9 +143,14 @@ static void html_text(FILE *out, const Block *b, size_t page, size_t index)
         html_inline(out, s, b->text.len, b->style, NULL, 0);
     for (size_t i = 0; i < b->runs_len; ++i) {
         const Run *r = &b->runs[i];
+        if (r->bookmark_id && r->start == r->end) {
+            fprintf(out, "<span id=\"bm-%u\"></span>", r->bookmark_id);
+            continue;
+        }
         if (r->note_id && r->start == r->end) {
-            fprintf(out, "<sup id=\"noteref-%u\"><a href=\"#note-%u\">[%u]</a>"
-                         "</sup>", r->note_id, r->note_id,
+            fprintf(out, "<sup id=\"noteref-%u-%u\"><a href=\"#note-%u\">[%u]</a>"
+                         "</sup>", r->note_id,
+                    r->note_ref ? r->note_ref : r->note_id, r->note_id,
                     r->note_ref ? r->note_ref : r->note_id);
             continue;
         }
@@ -649,6 +654,8 @@ static bool textual(FILE *out, Document *d, bool md)
                 md_inline(out, s, b->text.len, b->style, NULL);
             for (size_t k = 0; k < b->runs_len; ++k) {
                 const Run *r = &b->runs[k];
+                if (r->bookmark_id && r->start == r->end)
+                    continue;
                 if (r->note_id && r->start == r->end) {
                     fprintf(out, "[%u]", r->note_ref ? r->note_ref : r->note_id);
                     continue;

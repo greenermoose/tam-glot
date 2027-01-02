@@ -1,8 +1,9 @@
 # P02 Document structure
 
-Status — In progress. 0.2.0 (W14) built the shared semantic model and
-0.2.1 (W15) preserved Word hierarchy, numbering and tables;
-0.2.2 through 0.2.5 remain planned. P01's automated work is complete;
+Status — In progress. 0.2.0 (W14) built the shared semantic model,
+0.2.1 (W15) preserved Word hierarchy, numbering and tables, and
+0.2.2 (W16) bound section content and references; 0.2.3 through
+0.2.5 remain planned. P01's automated work is complete;
 its physical VT acceptance still waits for Fred.
 
 ## Goal
@@ -82,6 +83,25 @@ pages. The current terminal interface and format matrix carry forward.
   repeated references resolve to one note. HTML links resolve to
   unique IDs. Markdown and text preserve the reference order and
   label notes. A field fixture retains its visible text.
+- **Automated evidence recorded in W16.** `tests/sections-fixtures.lua`
+  and `tests/check.sh` cover a two-section document whose sections
+  carry distinct headers and footers (the second inherits its
+  header, shown once per section), first/even header variants and
+  an unused header part (absent from flowing output), separator,
+  continuation and unreferenced notes (absent), a footnote
+  referenced twice resolving to one note with unique HTML ids
+  (`noteref-<note>-<ordinal>`, one `note-<id>` destination), an
+  endnote, a bookmark whose internal link resolves to its `bm-<id>`
+  target, a safe external link, an unsafe link reported as a loss
+  and rejected by strict mode, a complex field keeping only its
+  cached text, and inserted kept / deleted dropped runs. Exact
+  section order holds in text, Markdown, HTML and a generated-PDF
+  round trip. `make test`, `make LUA=/usr/bin/lua test`, and
+  `make sanitize` passed, and the committed-fixture comparisons
+  are unchanged. Applicability bounds: roles default/first/even,
+  linked-to-previous inheritance, first-page part shown only under
+  titlePg; other roles are recorded on the SECTION/HEADER/FOOTER
+  model for P03 pagination.
 
 ### 0.2.3 — Preserve PowerPoint slide meaning and speaker notes
 

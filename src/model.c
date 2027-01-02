@@ -177,12 +177,21 @@ bool block_flat_text(const Block *b, Buffer *out)
     return true;
 }
 
+static bool container_kind(Kind kind)
+{
+    return kind == SECTION || kind == LIST || kind == HEADER || kind == FOOTER;
+}
+
 size_t block_leaf_count(const Block *blocks, size_t len)
 {
     size_t count = 0;
     for (size_t i = 0; i < len; ++i) {
         const Block *b = &blocks[i];
-        if ((b->kind == SECTION || b->kind == LIST) && b->children_len)
+        /* A hidden HEADER/FOOTER records the first/even applicability for
+           pagination (P03) without entering the flowing sequence. */
+        if ((b->kind == HEADER || b->kind == FOOTER) && b->hidden)
+            continue;
+        if (container_kind(b->kind) && b->children_len)
             count += block_leaf_count(b->children, b->children_len);
         else if (b->kind == ITEM && b->children_len)
             count += 1 + block_leaf_count(b->children, b->children_len);
@@ -197,7 +206,9 @@ void block_collect_leaves(const Block *blocks, size_t len,
 {
     for (size_t i = 0; i < len; ++i) {
         const Block *b = &blocks[i];
-        if ((b->kind == SECTION || b->kind == LIST) && b->children_len)
+        if ((b->kind == HEADER || b->kind == FOOTER) && b->hidden)
+            continue;
+        if (container_kind(b->kind) && b->children_len)
             block_collect_leaves(b->children, b->children_len, out, used);
         else {
             out[(*used)++] = b;

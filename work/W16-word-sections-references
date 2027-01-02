@@ -1,0 +1,96 @@
+W16 WORD SECTIONS AND REFERENCES (0.2.2)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred invoked /plan for "Do the next work slice for tam-glot", then
+  said "go" to the plan. Per the repository slice rules the slice is
+  the first agent item under NEXT in work/WHATNOW: PH02 0.2.2 in
+  plans/P02-fidelity.md.
+
+DONE
+
+  - Bumped VERSION to 0.2.2.
+  - Model (include/glot.h, src/model.c): the tree gains HEADER and
+    FOOTER container kinds carrying their SECTION_ROLE (default,
+    first, even) applicability; a SECTION records title_page and
+    even_headers for P03 pagination. Leaf collection descends into
+    HEADER/FOOTER containers but skips hidden ones, so first/even
+    variants are recorded in the model without entering the flowing
+    sequence. Runs gain a bookmark_id for zero-length bookmark
+    anchor runs, mirroring note references.
+  - Reader (src/office.c): the body is emitted one section at a
+    time. A paragraph pPr sectPr ends its section (a continuous
+    type does not force a page break) and the body-level sectPr
+    ends the last. Each section resolves default, first and even
+    header/footer references with linked-to-previous inheritance,
+    loads its header before and its footer after its own content
+    inside its SECTION, and only referenced parts are ever loaded.
+    The flowing writers show the default part, or the first-page
+    part when titlePg selects it; the remaining roles stay in the
+    model for P03. Footnote and endnote handling now also skips
+    continuationNotice notes beside separator and
+    continuationSeparator. Bookmarks get stable document-local ids
+    (pre-collected so forward links resolve) and anchor once at
+    their start, at inline or block level. Deleted content
+    (w:del, w:moveFrom, delText) is excluded explicitly at inline
+    and block level and inserted content (w:ins, w:moveTo) kept,
+    so the default view is deliberate rather than incidental.
+    Complex fields keep their cached result runs: fldChar and
+    instrText are skipped, in fldSimple and complex fields alike.
+  - Writers (src/render.c): a repeated note reference now gets a
+    unique noteref-<note>-<ordinal> id while the note destination
+    stays one id per note; a bookmark anchor renders as an empty
+    span carrying the bm-<id> its internal links point to. Text
+    and Markdown follow the same section order and skip bookmark
+    anchors. The PDF writer needed no change: flowing leaves
+    already paint in section order and internal links stay
+    unannotated.
+  - Added tests/sections-fixtures.lua (pure Lua 5.5) and wired it
+    into tests/check.sh: a two-section DOCX with distinct
+    headers/footers, an inherited header (shown once per section),
+    first/even header variants and an unused header part (absent
+    from flowing output), separator, continuation and unreferenced
+    notes (absent), a footnote referenced twice (one note, ordinals
+    1 and 2, unique HTML ids), an endnote, a bookmark with an
+    internal link that resolves to it, a safe external link, an
+    unsafe link (reported loss; strict mode rejects with exit 3
+    and no output), a complex field keeping only its cached text,
+    and inserted kept / deleted dropped runs. Exact section order
+    is asserted in text, Markdown and HTML, and a generated-PDF
+    round trip keeps the order, both inherited headers and the
+    single note.
+  - Documented the section binding, applicability recording and
+    default-view field/revision handling in arch/conversion.md.
+
+FAILED
+
+  Nothing left failing. Two defects were found and fixed in this
+  slice: the first build inverted the headerReference role test, so
+  default headers were skipped entirely (the committed equiv
+  fixture caught it), and the first fixture ZIP dropped one
+  central-directory field, which tam-glot rightly rejected as an
+  invalid container. Throwaway probes (not committed) confirmed
+  the remaining edges: a titlePg section shows its first-page
+  header and footer instead of the defaults, an even-page header
+  under evenAndOddHeaders stays recorded but out of the flowing
+  text, and a continuous section break adds no page break.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run was outside the agent sandbox. The committed
+  fixture comparisons in the suite pass unchanged, so all 20
+  routes on the committed fixtures are byte-identical to 0.2.1
+  (their single default header now loads inside its SECTION in
+  the same position).
+
+HANDOFF
+
+  PH02 continues at 0.2.3 (slide titles, list levels, notes and
+  safe links in PPT and PPTX) in plans/P02-fidelity.md. The
+  physical VT acceptance of 0.1.0, 0.1.1 and the 0.1.7 closing
+  build still waits for Fred.
