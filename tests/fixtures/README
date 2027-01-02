@@ -6,3 +6,12 @@ The two-slide PPT, PPTX and PDF were exported separately from the
 same original ODP presentation with LibreOffice Impress. It contains
 two text boxes at known coordinates on each slide and accented text.
 The PPT was exported using the MS PowerPoint 97 filter.
+
+deckpic.ppt is the same presentation as deck.pptx with a raster
+picture added to the first slide at 144x72pt offset and 288x144pt
+size on the 793.75x446.50pt canvas, exported with the MS PowerPoint
+97 filter. title.ppt has title and body placeholders ("Deck Title
+Here" / "Body text here") on its first slide, exported the same way.
+Both were exported by LibreOffice Impress from PPTX packages built
+for the 0.1.6 slide fixtures (tests/slide-fixtures.lua derives its
+CFB repacks and revised-persist case from them).

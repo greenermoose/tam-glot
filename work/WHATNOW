@@ -1,8 +1,15 @@
 WHATNOW
 
-Updated: 2027-01-02, with W11
+Updated: 2027-01-02, with W12
 
 STATE
+
+  0.1.6 on dev (W12): repaired slide selection and picture placement.
+  PPTX slides follow presentation relationships, not part names;
+  binary PPT follows the newest persisted slide records; both CFB
+  sector sizes and the mini-stream are covered; known picture
+  anchors match in HTML/CSS and generated PDF; broken picture
+  references are diagnosed with the slide number.
 
   0.1.5 on dev (W11): repaired PDF reading on everyday files. Classic
   and hybrid cross-references, incremental saves, inherited rotation,
@@ -50,10 +57,10 @@ NEXT
   1. Record physical VT acceptance of 0.1.0 and 0.1.1: run the
      no-argument prompt in a kernel console, convert a fixture to a
      name with a space, and open the result as UTF-8 text.
-  2. Start P01's 0.1.6: repair PPT and PPTX slide selection and raster
-     picture placement (binary PPT persist and outline references,
-     CFB sector sizes and the mini-stream, PPTX relationships
-     independent of part names). Tests run with `make test`.
+  2. Start P01's 0.1.7: close the reliability phase (bounded parsing
+     of truncated ZIP/XML and invalid CFB chains, consistent strict
+     loss reporting, offline build and scratch install checks).
+     Tests run with `make test`.
 
 WAITING FOR FRED
 

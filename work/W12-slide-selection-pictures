@@ -1,0 +1,71 @@
+W12 SLIDE SELECTION AND PICTURE PLACEMENT (0.1.6)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred: "/plan do the next work slice for tam-glot", then "go" on
+  the plan. Later: "No, it's okay if you want to use LibreOffice
+  in that way."
+
+DONE
+
+  - Bumped VERSION to 0.1.6.
+  - Added tests/slide-fixtures.lua (pure Lua 5.5): PPTX parts
+    renamed and reordered against relationship order, a known-anchor
+    picture PPTX, a broken picture reference on slide 2, CFB repacks
+    of deck.ppt at 512- and 4096-byte sectors, a revised binary PPT
+    built by appending a remapped slide record and UserEditAtom, and
+    a no-Pictures-stream variant of the new deckpic.ppt. Committed
+    LibreOffice exports deckpic.ppt (picture at 144x72pt offset,
+    288x144pt, on the 793.75x446.50pt canvas) and title.ppt (title
+    and body placeholders) as fixtures, replacing deck.ppt's role
+    for picture cases; their provenance is in tests/fixtures/README.
+  - Wired the cases into tests/check.sh: relationship order beats
+    part names, both picture anchors and canvases match in CSS,
+    generated PDFs embed the image (/Im0 Do) with two pages and the
+    slide texts, both CFB repacks reproduce deck.ppt text exactly,
+    the revised slide text appears once with no stale text, title
+    and body placeholder text appears once each, and broken picture
+    references fail --strict with exit 3 and no output file.
+  - Fixed the one proven defect: broken-picture diagnostics named
+    no slide. PPTX now reports "skipped on slide N" / "missing on
+    slide N" and "cannot read PPTX slide N" (src/office.c, Word.slide
+    threaded from presentation()); binary PPT reports "missing or
+    uses an unsupported format on slide N" (src/ppt.c, Slide.number
+    from the page count in slide_blocks()).
+  - Everything else already worked: relationship-ordered PPTX
+    slides, both formats' picture anchors (exact to 0.001pt in CSS),
+    the newest-first persist chain, title placeholders without
+    duplication, and 4096-byte sectors with mini-stream streams.
+
+FAILED
+
+  Nothing in tam-glot. Two fixture-side failures shaped the work:
+  the first deckpic.ppt export came from a probe PNG with a wrong
+  Adler-32; LibreOffice re-encoded it and wrote a BLIP truncated by
+  the IDAT CRC and IEND, which tam-glot embedded in HTML but the PDF
+  writer dropped with a warning. Re-exporting from the fixture's
+  valid PNG produced a complete BLIP that embeds in PDF. LibreOffice
+  would not load the hand-repacked CFB files at all (it misdetects
+  the 512-byte repack as a Writer document and refuses the
+  4096-byte one), although tam-glot and the Lua roundtrip read them
+  with byte-identical streams; why LibreOffice rejects the writer's
+  directory tree is unresolved and not needed by these fixtures,
+  whose streams originate in LibreOffice-exported files.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run needs to be outside the agent sandbox because
+  LeakSanitizer cannot run under its ptrace. A clean rebuild shows
+  no warnings outside the vendored yxml sources. Poppler checks run
+  inside the suite when pdftotext and pdfinfo are present.
+
+HANDOFF
+
+  Next agent slice is P01's 0.1.7 (close the reliability phase:
+  bounded parsing and consistent loss reporting). Physical VT
+  acceptance of 0.1.0 and 0.1.1 still waits for Fred.

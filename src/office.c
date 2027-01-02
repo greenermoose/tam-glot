@@ -315,6 +315,7 @@ typedef struct {
     Node *styles, *rels, *numbering;
     char part[512];
     bool page_break;
+    unsigned slide;
 } Word;
 
 static bool entry(Word *w, const char *name, Buffer *data)
@@ -523,13 +524,24 @@ static bool image(Word *w, Node *n)
     const char *id = r_attr(blip, "embed");
     char path[512];
     if (!id || !part_path(path, w->part, rel(w->rels, id, "image"))) {
-        loss(w->doc, "Office drawing or external image skipped");
+        char message[96];
+        if (w->slide)
+            snprintf(message, sizeof message,
+                     "Office drawing or external image skipped on slide %u", w->slide);
+        else
+            snprintf(message, sizeof message, "Office drawing or external image skipped");
+        loss(w->doc, message);
         return true;
     }
     Buffer data = {0};
     if (!entry(w, path, &data)) {
+        char message[96];
         free(data.data);
-        loss(w->doc, "Office image part missing");
+        if (w->slide)
+            snprintf(message, sizeof message, "Office image part missing on slide %u", w->slide);
+        else
+            snprintf(message, sizeof message, "Office image part missing");
+        loss(w->doc, message);
         return !w->doc->fatal;
     }
     const char *mime = data.len >= 8 && !memcmp(data.data, "\211PNG\r\n\032\n", 8) ?
@@ -1368,14 +1380,19 @@ static bool presentation(Word *w,Node *main)
     double width=metric(size,"cx"),height=metric(size,"cy");
     if (width<72 || width>14400) width=720;
     if (height<72 || height>14400) height=540;
+    unsigned slide = 0;
     for (Node *n=child(main,"sldIdLst")->child;n;n=n->next) {
         if (!is(n,"sldId")) continue;
         /* Slide entries also have an unqualified numeric id. */
         const char *id = r_attr(n, "id");
         char path[512];
+        w->slide = ++slide;
         if (!id || !part_path(path,w->part,rel(w->rels,id,NULL)) ||
-            !one_slide(w,path,width,height))
-            return failure(w->doc,"cannot read a PPTX slide");
+            !one_slide(w,path,width,height)) {
+            char message[96];
+            snprintf(message, sizeof message, "cannot read PPTX slide %u", slide);
+            return failure(w->doc,message);
+        }
     }
     return w->doc->len!=0;
 }

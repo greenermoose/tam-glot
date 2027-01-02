@@ -326,6 +326,74 @@ else
 fi
 test ! -e "$tmp/inert-strict.html"
 
+# Slide selection, picture placement, CFB sector sizes, revised persists (0.1.6).
+"${LUA:-lua}" "$here/slide-fixtures.lua" "$fixtures" "$tmp"
+# PPTX slides follow presentation relationships, not part names or slide IDs.
+"$glot" "$tmp/reorder.pptx" >"$tmp/reorder.txt" 2>"$tmp/reorder.err"
+test ! -s "$tmp/reorder.err"
+head -n 1 "$tmp/reorder.txt" | grep -Fxq 'Second slide'
+grep -Fq 'First slide content' "$tmp/reorder.txt"
+# Known picture anchors and canvas dimensions in both formats.
+"$glot" "$tmp/picture.pptx" -o "$tmp/slidepic.css" 2>"$tmp/slidepic.err"
+test ! -s "$tmp/slidepic.err"
+grep -Fq '.p0{width:793.750pt;height:446.500pt}' "$tmp/slidepic.css"
+grep -Fq '.b0-2{left:144.000pt;top:72.000pt;width:288.000pt;height:144.000pt;}' "$tmp/slidepic.css"
+"$glot" "$fixtures/deckpic.ppt" -o "$tmp/deckpic.css" 2>"$tmp/deckpic.err"
+test ! -s "$tmp/deckpic.err"
+grep -Fq '.p0{width:793.750pt;height:446.500pt}' "$tmp/deckpic.css"
+grep -Fq '.b0-4{left:144.000pt;top:72.000pt;width:288.000pt;height:144.000pt;}' "$tmp/deckpic.css"
+# CFB repacks at both sector sizes (mini-stream included) match the original.
+for sec in 512 4096; do
+    "$glot" "$tmp/repack$sec.ppt" >"$tmp/repack$sec.txt" 2>"$tmp/repack$sec.err"
+    test ! -s "$tmp/repack$sec.err"
+    cmp "$tmp/repack$sec.txt" "$tmp/deck.ppt.txt"
+done
+# A revised binary PPT shows the newest persisted slide text once.
+"$glot" "$tmp/revised.ppt" >"$tmp/revised.txt" 2>"$tmp/revised.err"
+test ! -s "$tmp/revised.err"
+test "$(grep -c 'Revised slide texts' "$tmp/revised.txt")" = 1
+if grep -Fq 'First slide content' "$tmp/revised.txt"; then
+    fail "stale slide text survived a revised persist"
+fi
+# Title and body placeholder text is not duplicated from the outline.
+"$glot" "$fixtures/title.ppt" >"$tmp/title.txt" 2>"$tmp/title.err"
+test ! -s "$tmp/title.err"
+test "$(grep -c 'Deck Title Here' "$tmp/title.txt")" = 1
+test "$(grep -c 'Body text here' "$tmp/title.txt")" = 1
+# Broken picture references are diagnosed with the slide number.
+"$glot" "$tmp/broken.pptx" >"$tmp/broken.txt" 2>"$tmp/broken.err"
+grep -Fq 'Office drawing or external image skipped on slide 2' "$tmp/broken.err"
+if "$glot" --strict "$tmp/broken.pptx" -o "$tmp/broken-strict.txt" 2>"$tmp/broken-strict.err"; then
+    fail "strict mode accepted broken.pptx"
+else
+    test "$?" = 3
+fi
+test ! -e "$tmp/broken-strict.txt"
+"$glot" "$tmp/nopictures.ppt" >"$tmp/nopictures.txt" 2>"$tmp/nopictures.err"
+grep -Fq 'PPT picture is missing or uses an unsupported format on slide 1' "$tmp/nopictures.err"
+if "$glot" --strict "$tmp/nopictures.ppt" -o "$tmp/nopictures-strict.txt" 2>"$tmp/nopictures-strict.err"; then
+    fail "strict mode accepted nopictures.ppt"
+else
+    test "$?" = 3
+fi
+test ! -e "$tmp/nopictures-strict.txt"
+if command -v pdftotext >/dev/null && command -v pdfinfo >/dev/null; then
+    "$glot" "$tmp/picture.pptx" -o "$tmp/slidepic.pdf" 2>"$tmp/slidepic-pdf.err"
+    test ! -s "$tmp/slidepic-pdf.err"
+    grep -Fq '/Im0 Do' "$tmp/slidepic.pdf"
+    pdfinfo "$tmp/slidepic.pdf" | grep -Eq '^Pages:[[:space:]]+2$'
+    pdftotext "$tmp/slidepic.pdf" "$tmp/slidepic-text"
+    grep -Fq 'First slide content' "$tmp/slidepic-text"
+    grep -Fq 'Second slide' "$tmp/slidepic-text"
+    "$glot" "$fixtures/deckpic.ppt" -o "$tmp/deckpic.pdf" 2>"$tmp/deckpic-pdf.err"
+    test ! -s "$tmp/deckpic-pdf.err"
+    grep -Fq '/Im0 Do' "$tmp/deckpic.pdf"
+    pdfinfo "$tmp/deckpic.pdf" | grep -Eq '^Pages:[[:space:]]+2$'
+    pdftotext "$tmp/deckpic.pdf" "$tmp/deckpic-text"
+    grep -Fq 'First slide content' "$tmp/deckpic-text"
+    grep -Fq 'Second slide' "$tmp/deckpic-text"
+fi
+
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"

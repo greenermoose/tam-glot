@@ -1,8 +1,9 @@
 # P01 First conversion matrix
 
-Status — In progress on 0.1.5. The automated baseline, reliability slice,
+Status — In progress on 0.1.6. The automated baseline, reliability slice,
 rebuild optimization (0.1.2), DOCX package/inline repair (0.1.3), the
-prompt guide (0.1.4, W10), and PDF reading repair (0.1.5, W11) passed.
+prompt guide (0.1.4, W10), PDF reading repair (0.1.5, W11), and slide
+selection and picture placement (0.1.6, W12) passed.
 Physical kernel VT acceptance of 0.1.0 and 0.1.1 is pending. The PDF
 slice was renumbered from 0.1.4 to 0.1.5 because 0.1.4 shipped with W10;
 slide repair and phase close moved up one version with it.
@@ -120,6 +121,19 @@ phase with a known baseline for PH02's document structure work.
 - Match the known anchors and dimensions of a raster picture in HTML
   and PDF. Diagnose missing picture relationships and broken references
   with the relevant slide number.
+- **Automated evidence recorded in W12.** `tests/slide-fixtures.lua` and
+  `tests/check.sh` cover a PPTX with renamed/reordered parts following
+  relationship order, known-anchor pictures in both formats (CSS
+  `144x72pt` offset, `288x144pt` size on the `793.750x446.500pt` canvas;
+  generated PDFs embed the image and keep two pages), CFB repacks at
+  512- and 4096-byte sectors with mini-stream streams reproducing
+  `deck.ppt` text exactly, a revised binary PPT (appended slide record
+  remapped by a new persist directory and UserEditAtom) showing the
+  new text once with no stale or duplicated title text, and broken
+  picture references diagnosed by slide number with `--strict` exit 3.
+  One defect was fixed: picture-loss diagnostics in both readers named
+  no slide. `make test`, `make LUA=/usr/bin/lua test`, and
+  `make sanitize` passed.
 - **Accept when** a revised binary PPT, a PPTX with reordered part names,
   and a pair of independent picture fixtures all preserve the expected
   visible slide count and text order. Compare three known anchors and

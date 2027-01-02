@@ -3,14 +3,15 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.5 on `dev`.
+- **Current version:** 0.1.6 on `dev`.
 - **Progress:** Zero of three phases are complete. The 20-route fixture
   matrix, PTY checks, 0.1.1 reliability work, the 0.1.3 DOCX package
-  and inline content repair, the 0.1.4 prompt guide (W10), and the
-  0.1.5 PDF reading repair (W11) pass. Physical VT trials of 0.1.0
+  and inline content repair, the 0.1.4 prompt guide (W10), the
+  0.1.5 PDF reading repair (W11), and the 0.1.6 slide selection and
+  picture placement repair (W12) pass. Physical VT trials of 0.1.0
   and 0.1.1 are pending. 0.1.2 shortened rebuilds (W8) and 0.1.4 took
   the prompt guide, so the planned rows were renumbered twice. The
-  next agent step is 0.1.6 slide selection and picture placement.
+  next agent step is 0.1.7, closing the reliability phase.
 - **Versioning:** The minor number identifies the phase. The patch
   number tracks the ordered milestones and fixes within it.
 
@@ -34,7 +35,7 @@ or a pipeline, preserving source content and layout where the target allows.
 | 0.1.3 | Repair DOCX inline text and package resolution. Cover namespace variants, whitespace, mixed runs, and embedded image order (W9). | Done |
 | 0.1.4 | Explain the prompt on `?` or Ctrl+G (shared guide, NB40). | Done |
 | 0.1.5 | Repair PDF page traversal, stream decoding, and text extraction on everyday PDFs. Verify hidden text and image-only pages. | Done |
-| 0.1.6 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Planned |
+| 0.1.6 | Repair PPT and PPTX slide identity, outline references, and raster asset placement. Check both formats independently. | Done |
 | 0.1.7 | Verify bounded parsing and consistent loss reporting across the matrix. Confirm offline builds, install, and cleanup. | Planned |
 
 ### Phase PH02: Document structure (0.2.x) — [P02](plans/P02-fidelity.md)

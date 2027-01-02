@@ -207,6 +207,7 @@ typedef struct {
     Page *page;
     Slice list, store, pictures;
     bool placed, notes;
+    unsigned number;
 } Slide;
 
 static bool text_records(Slide *slide, Slice source, bool positioned,
@@ -324,7 +325,15 @@ static bool picture(Slide *s, Record props, double x, double y, double w, double
             if (!memcmp(image.body.p+i,signature,n)) start=i;
     }
     if (!start) {
-        loss(s->doc,"PPT picture is missing or uses an unsupported format");
+        char message[128];
+        if (s->number)
+            snprintf(message, sizeof message,
+                     "PPT picture is missing or uses an unsupported format on slide %u",
+                     s->number);
+        else
+            snprintf(message, sizeof message,
+                     "PPT picture is missing or uses an unsupported format");
+        loss(s->doc,message);
         return true;
     }
     Block *b=block_add(s->doc,s->page,PICTURE);
@@ -421,7 +430,7 @@ static bool slide_blocks(Document *d, Slice ppt, const uint32_t *map, Slice list
         if (!p)
             return false;
         Slide context = {.doc = d, .page = p, .list = {list.p + r.next, end - r.next},
-                         .store = store, .pictures = pictures};
+                         .store = store, .pictures = pictures, .number = (unsigned)d->len};
         Record draw = find(slide.body, 1036);
         if (draw.kind && !drawing(&context, draw.body, 0))
             return false;
