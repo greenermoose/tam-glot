@@ -828,7 +828,12 @@ static bool shown(View *v, State *s, Bytes arg)
     point(v, m, advance, s->rise, &after_x, &after_y);
     double h = s->size * (absolute(m.d) + absolute(m.c));
     if (!(h > 0 && h < 1000)) h = 12;
-    if (absolute(after_y-y) > h * .2) v->skipped = true;
+    /* Vertical advance (text set sideways) is outside the supported subset.
+       On a quarter-turned page ordinary horizontal text advances along y,
+       so test the axis across the reading direction instead. */
+    if ((v->rotate == 90 || v->rotate == 270) ?
+            absolute(after_x-x) > h * .2 : absolute(after_y-y) > h * .2)
+        v->skipped = true;
     Block *block = block_add(v->r->doc, v->p, PARAGRAPH);
     if (!block) {
         free(b.data);

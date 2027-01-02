@@ -207,6 +207,51 @@ fi
 test ! -s "$tmp/empty"
 grep -q 'no extractable text' "$tmp/err"
 
+# PDF xref representations, incremental save, rotated page, OCR layer, and
+# ToUnicode ranges (0.1.5). Poppler compares normalized text when present.
+for spec in "classic:Classic line" "hybrid:Hybrid line" \
+        "incremental:New text" "rotated:Rotated line" \
+        "ocr:Hidden OCR line"; do
+    name=${spec%%:*}
+    line=${spec#*:}
+    "$glot" "$tmp/$name.pdf" >"$tmp/$name.txt" 2>"$tmp/$name.err"
+    test ! -s "$tmp/$name.err"
+    printf '%s\n' "$line" >"$tmp/$name.expected"
+    cmp "$tmp/$name.txt" "$tmp/$name.expected"
+    "$glot" "$tmp/$name.pdf" -o "$tmp/$name.copy.pdf" 2>"$tmp/$name.err"
+    test ! -s "$tmp/$name.err"
+    cmp "$tmp/$name.pdf" "$tmp/$name.copy.pdf"
+    if command -v pdftotext >/dev/null; then
+        pdftotext "$tmp/$name.pdf" "$tmp/$name.poppler"
+        tr -d '\f' <"$tmp/$name.poppler" | awk 'NF' >"$tmp/$name.poppler.lines"
+        awk 'NF' "$tmp/$name.txt" >"$tmp/$name.lines"
+        cmp "$tmp/$name.lines" "$tmp/$name.poppler.lines"
+    fi
+done
+"$glot" --strict "$tmp/rotated.pdf" >"$tmp/rotated.strict.txt" \
+    2>"$tmp/rotated.err"
+test ! -s "$tmp/rotated.err"
+cmp "$tmp/rotated.strict.txt" "$tmp/rotated.expected"
+"$glot" "$tmp/rotated.pdf" -o "$tmp/rotated.html" 2>"$tmp/rotated.err"
+test ! -s "$tmp/rotated.err"
+grep -Fq 'width:100.000pt;height:200.000pt' "$tmp/rotated.html"
+"$glot" "$tmp/ocr.pdf" -o "$tmp/ocr.html" 2>"$tmp/ocr.err"
+test ! -s "$tmp/ocr.err"
+grep -Fq ' hidden ' "$tmp/ocr.html"
+grep -Fq 'Hidden OCR line' "$tmp/ocr.html"
+grep -Fq 'data:image/png;base64,' "$tmp/ocr.html"
+"$glot" "$tmp/tounicode.pdf" >"$tmp/tounicode.txt" 2>"$tmp/tounicode.err"
+test ! -s "$tmp/tounicode.err"
+printf 'abc\303\211\303\250\n' >"$tmp/tounicode.expected"
+cmp "$tmp/tounicode.txt" "$tmp/tounicode.expected"
+if command -v pdftotext >/dev/null; then
+    pdftotext "$tmp/tounicode.pdf" "$tmp/tounicode.poppler"
+    tr -d '\f' <"$tmp/tounicode.poppler" |
+        awk 'NF' >"$tmp/tounicode.poppler.lines"
+    awk 'NF' "$tmp/tounicode.txt" >"$tmp/tounicode.lines"
+    cmp "$tmp/tounicode.lines" "$tmp/tounicode.poppler.lines"
+fi
+
 # DOCX package resolution, Strict/Transitional equivalence, inline order, and inert external media.
 "${LUA:-lua}" "$here/docx-fixtures.lua" "$tmp"
 for kind in txt md html css pdf; do

@@ -1,0 +1,56 @@
+W11 PDF READING REPAIR (0.1.5)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-glot" (planned first with
+  /plan, then "go").
+
+DONE
+
+  - Renumbered the PDF slice to 0.1.5 because 0.1.4 shipped with the
+    W10 prompt guide: slide repair is now 0.1.6 and phase close 0.1.7
+    in P01 and ROADMAP.md, with 0.1.4 recorded as done. Bumped VERSION
+    to 0.1.5.
+  - Extended tests/pdf-fixtures.lua with classic xref table, hybrid
+    (/XRefStm-only content object), incremental-save (replaced page
+    content wins), rotated-page (/Rotate 90), OCR-layer (image plus
+    Tr 3 invisible text), and ToUnicode bfrange cases (both the
+    incrementing destination form and the array form).
+  - Wired the cases into tests/check.sh: exact text, empty stderr,
+    byte-identical PDF-to-PDF copy, normalized-text comparison with
+    pdftotext when Poppler is present, --strict acceptance and swapped
+    page geometry for the rotated page, and the hidden class plus
+    embedded image for the OCR page in HTML. Image-only behaviour was
+    already covered by scan.pdf.
+  - Fixed one proven defect in src/pdf_read.c: text on a quarter-turned
+    page advanced along y by design, so shown() reported the page as
+    unsupported graphics and --strict rejected it. The sideways-text
+    test now uses the axis across the reading direction for /Rotate
+    90 and 270 pages.
+  - Everything else already worked: classic and hybrid xref handling,
+    incremental replacement, inherited rotation, hidden OCR text in
+    extraction and HTML, and ToUnicode ranges matched Poppler.
+
+FAILED
+
+  Nothing. The first make test run after wiring the fixtures failed
+  on the rotated-page warning (the defect above); after the fix it
+  failed once more on the new Poppler comparison, because a lone
+  form-feed line survived the awk blank-line filter. Stripping form
+  feeds before comparing fixed the test, not the program.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run needs to be outside the agent sandbox because
+  LeakSanitizer cannot run under its ptrace.
+
+HANDOFF
+
+  Next agent slice is P01's 0.1.6 (slide selection and picture
+  placement). Physical VT acceptance of 0.1.0 and 0.1.1 still waits
+  for Fred.

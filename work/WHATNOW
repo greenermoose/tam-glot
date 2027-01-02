@@ -1,8 +1,14 @@
 WHATNOW
 
-Updated: 2026-12-28, with W9
+Updated: 2027-01-02, with W11
 
 STATE
+
+  0.1.5 on dev (W11): repaired PDF reading on everyday files. Classic
+  and hybrid cross-references, incremental saves, inherited rotation,
+  ToUnicode ranges, and invisible OCR text match an independent
+  reader. Text set sideways on a quarter-turned page no longer reports
+  a spurious loss.
 
   0.1.4 on dev (W10): The prompt explains itself on ? or Ctrl+G and Enter.
 
@@ -44,10 +50,10 @@ NEXT
   1. Record physical VT acceptance of 0.1.0 and 0.1.1: run the
      no-argument prompt in a kernel console, convert a fixture to a
      name with a space, and open the result as UTF-8 text.
-  2. Start P01's 0.1.4: repair PDF page traversal, stream decoding, and
-     text extraction on everyday PDFs (classic and streamed xrefs,
-     object streams, incremental saves, inherited resources, rotation,
-     ToUnicode ranges, and hidden OCR text). Tests run with `make test`.
+  2. Start P01's 0.1.6: repair PPT and PPTX slide selection and raster
+     picture placement (binary PPT persist and outline references,
+     CFB sector sizes and the mini-stream, PPTX relationships
+     independent of part names). Tests run with `make test`.
 
 WAITING FOR FRED
 

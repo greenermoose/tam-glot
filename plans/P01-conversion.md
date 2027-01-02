@@ -1,8 +1,11 @@
 # P01 First conversion matrix
 
-Status — In progress on 0.1.3. The automated baseline, reliability slice,
-rebuild optimization (0.1.2), and DOCX package/inline repair (0.1.3)
-passed. Physical kernel VT acceptance of 0.1.0 and 0.1.1 is pending.
+Status — In progress on 0.1.5. The automated baseline, reliability slice,
+rebuild optimization (0.1.2), DOCX package/inline repair (0.1.3), the
+prompt guide (0.1.4, W10), and PDF reading repair (0.1.5, W11) passed.
+Physical kernel VT acceptance of 0.1.0 and 0.1.1 is pending. The PDF
+slice was renumbered from 0.1.4 to 0.1.5 because 0.1.4 shipped with W10;
+slide repair and phase close moved up one version with it.
 
 ## Goal
 
@@ -75,7 +78,12 @@ phase with a known baseline for PH02's document structure work.
   order in HTML and the generated PDF. An unreferenced part contributes
   no content.
 
-### 0.1.4 — Repair PDF reading on everyday files
+### 0.1.4 — Explain the prompt (shared guide, NB40)
+
+- The no-argument prompt explains itself on `?`, Ctrl+G and Enter.
+- **Automated evidence recorded in W10.** `make test` passed.
+
+### 0.1.5 — Repair PDF reading on everyday files
 
 - Verify classic and streamed cross-references, object streams and a
   revised incremental save. Correct content stream array handling and
@@ -84,13 +92,26 @@ phase with a known baseline for PH02's document structure work.
   born-digital pages. Preserve invisible OCR text in extraction and
   keep it visually hidden in HTML. Report pages with unsupported
   content streams and image filters.
+- **Automated evidence recorded in W11.** `tests/pdf-fixtures.lua` and
+  `tests/check.sh` cover a classic xref table, a hybrid file whose
+  content object is listed only in its `/XRefStm` stream, an
+  incremental save whose replacement text wins, a `/Rotate 90` page
+  (accepted by `--strict`, geometry swapped in HTML), an image-only
+  page, an OCR layer (`Tr 3` text extracted as text and kept under
+  the `hidden` class in HTML), and ToUnicode `bfrange` destinations
+  in both incrementing and array form. Normalized text matches
+  Poppler's `pdftotext` where present, and PDF-to-PDF copy is
+  byte-identical on every fixture. One defect was fixed: ordinary
+  text on a quarter-turned page was reported as unsupported sideways
+  text. `make test`, `make sanitize`, and `make LUA=/usr/bin/lua test`
+  passed.
 - **Accept when** tests cover both cross-reference representations,
   incremental replacement, one rotated page, and image-only and
   OCR-layer pages. Compare exact page order and normalized text with
   an independent reader. PDF identity output is byte-identical on
   accepted inputs. Text output for a scan with no text fails cleanly.
 
-### 0.1.5 — Repair slide selection and picture placement
+### 0.1.6 — Repair slide selection and picture placement
 
 - In binary PPT, follow active persist and outline references without
   duplicating title text. Cover both CFB sector sizes used by the
@@ -104,7 +125,7 @@ phase with a known baseline for PH02's document structure work.
   visible slide count and text order. Compare three known anchors and
   both canvas dimensions in each format, within 1 pt in simple fixtures.
 
-### 0.1.6 — Close the reliability phase
+### 0.1.7 — Close the reliability phase
 
 - Extend failure tests to truncated ZIP/XML, invalid compound-file
   sector chains, cyclic references, and input or decoded data that
