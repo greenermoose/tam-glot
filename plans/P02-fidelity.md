@@ -1,6 +1,8 @@
 # P02 Document structure
 
-Status — Planned for 0.2.0 through 0.2.5, after P01.
+Status — In progress. 0.2.0 (W14) built the shared semantic model;
+0.2.1 through 0.2.5 remain planned. P01's automated work is complete;
+its physical VT acceptance still waits for Fred.
 
 ## Goal
 
@@ -25,6 +27,17 @@ pages. The current terminal interface and format matrix carry forward.
   all 20 routes still pass, and model fixtures show a list inside a
   cell and a note reference at its inline position. Mark decorative
   fixed objects outside the logical content sequence.
+- **Automated evidence recorded in W14.** `tests/model-fixtures.lua`
+  and `tests/check.sh` cover a DOCX with a two-item ordered list
+  inside a table cell (real LIST/CELL structure in HTML and Markdown)
+  and a footnote reference between runs (inline `[1]` in Markdown, a
+  superscript link to the note's stable id in HTML), plus a PDF whose
+  filled rectangle is marked decorative (absent from text, aria-hidden
+  in HTML, PDF identity byte-identical). All 20 routes on the
+  committed fixtures are byte-identical to the captured 0.1.7
+  baseline; `make test`, `make LUA=/usr/bin/lua test`, and
+  `make sanitize` passed. Model bounds: depth 64, 100,000 children
+  per container, 16 million nodes.
 
 ### 0.2.1 — Preserve Word hierarchy, numbering and tables
 

@@ -3,7 +3,7 @@
 tam-glot converts documents in a Linux kernel VT, a terminal emulator,
 or a pipeline, preserving source content and layout where the target allows.
 
-- **Current version:** 0.1.7 on `dev`.
+- **Current version:** 0.2.0 on `dev`.
 - **Progress:** Zero of three phases are complete. The 20-route fixture
   matrix, PTY checks, 0.1.1 reliability work, the 0.1.3 DOCX package
   and inline content repair, the 0.1.4 prompt guide (W10), the
@@ -12,8 +12,9 @@ or a pipeline, preserving source content and layout where the target allows.
   phase close (W13) pass. Physical VT trials of 0.1.0 and 0.1.1 are
   pending, as is the closing-build VT conversion. 0.1.2 shortened
   rebuilds (W8) and 0.1.4 took the prompt guide, so the planned rows
-  were renumbered twice. PH01 automated work is complete; the next
-  agent step after Fred's VT trial is PH02.
+  were renumbered twice. PH01 automated work is complete. PH02
+  opened at 0.2.0 (W14, the shared semantic model) while Fred's VT
+  trial remains a separate residual; PH01 stays In progress on it.
 - **Versioning:** The minor number identifies the phase. The patch
   number tracks the ordered milestones and fixes within it.
 
@@ -22,7 +23,7 @@ or a pipeline, preserving source content and layout where the target allows.
 | Phase | Versions | Goal | Plan | Status |
 | --- | --- | --- | --- | --- |
 | PH01 | 0.1.0–0.1.7 | Verify the first matrix and fix losses in the existing format and CLI contract | [P01](plans/P01-conversion.md) | In progress |
-| PH02 | 0.2.0–0.2.5 | Make section, table, list, slide, and PDF reading structure available to the writers | [P02](plans/P02-fidelity.md) | Planned |
+| PH02 | 0.2.0–0.2.5 | Make section, table, list, slide, and PDF reading structure available to the writers | [P02](plans/P02-fidelity.md) | In progress |
 | PH03 | 0.3.0–0.3.5 | Improve pagination, drawing placement, and typography with measured visual comparisons | [P03](plans/P03-layout.md) | Planned |
 
 ## Phases and milestones
@@ -44,7 +45,7 @@ or a pipeline, preserving source content and layout where the target allows.
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| 0.2.0 | Introduce ordered semantic content with explicit sections, nested lists, cells, and references alongside fixed-page objects. | Planned |
+| 0.2.0 | Introduce ordered semantic content with explicit sections, nested lists, cells, and references alongside fixed-page objects. | Done (W14) |
 | 0.2.1 | Resolve DOCX heading and list inheritance, nesting, and restarts. Preserve merged table cells and text order. | Planned |
 | 0.2.2 | Attach Word headers and footers to sections and bind footnotes, endnotes, bookmarks, and links to their references. | Planned |
 | 0.2.3 | Resolve slide titles, list levels, notes, and safe links through the distinct PPT and PPTX reader paths. | Planned |

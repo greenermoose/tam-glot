@@ -15,8 +15,13 @@ typedef struct {
 } Buffer;
 
 typedef enum { DOCX, PDF, PPT, PPTX, TEXT, MARKDOWN, HTML, CSS, UNKNOWN } Format;
-typedef enum { PARAGRAPH, HEADING, ITEM, TABLE_ROW, NOTE, PICTURE, RECT } Kind;
+typedef enum { PARAGRAPH, HEADING, ITEM, TABLE_ROW, NOTE, PICTURE, RECT,
+               SECTION, LIST, CELL } Kind;
 enum { BOLD = 1, ITALIC = 2, UNDERLINE = 4 };
+
+#define GLOT_MAX_DEPTH 64
+#define GLOT_MAX_CHILDREN 100000
+#define GLOT_MAX_NODES 16000000
 
 typedef struct {
     size_t start, end;
@@ -24,21 +29,31 @@ typedef struct {
     double size;
     bool has_color;
     char *link;
+    unsigned link_id; /* stable document-local destination id, 0 when unlinked */
+    unsigned note_id; /* stable anchor id on a zero-length note-reference run */
+    unsigned note_ref; /* 1-based display ordinal of that reference */
 } Run;
 
-typedef struct {
+typedef struct Block Block;
+struct Block {
     Kind kind;
     Buffer text;
     Run *runs;
     size_t runs_len, runs_cap;
-    unsigned *colspans;
-    size_t cells, cells_cap;
+    Block *children;
+    size_t children_len, children_cap;
+    unsigned depth;
+    unsigned id;       /* stable document-local id, assigned at creation */
+    unsigned note_id;  /* on a referenced NOTE's first block: its anchor id */
+    unsigned colspan;  /* on a CELL */
     unsigned style, level, color;
     double x, y, w, h, size;
     bool positioned, numbered, has_color, hidden;
+    bool decorative;   /* fixed object outside the logical content sequence */
+    int z;             /* paint order among positioned siblings */
     const char *mime;
     Buffer image;
-} Block;
+};
 
 typedef struct {
     double width, height;
@@ -52,6 +67,8 @@ typedef struct {
     Page *pages;
     size_t len, cap;
     unsigned warnings;
+    unsigned next_id;
+    size_t nodes;
     bool fatal;
     char error[256];
 } Document;
@@ -66,6 +83,11 @@ bool utf16(Buffer *out, const unsigned char *s, size_t len, bool little);
 bool latin(Buffer *out, const unsigned char *s, size_t len);
 Page *page_add(Document *d, double width, double height, bool fixed);
 Block *block_add(Document *d, Page *p, Kind kind);
+Block *child_add(Document *d, Block *parent, Kind kind);
+bool block_flat_text(const Block *b, Buffer *out);
+size_t block_leaf_count(const Block *blocks, size_t len);
+void block_collect_leaves(const Block *blocks, size_t len,
+                          const Block **out, size_t *used);
 bool failure(Document *d, const char *message);
 void loss(Document *d, const char *message);
 void doc_free(Document *d);

@@ -1,0 +1,84 @@
+W14 SHARED SEMANTIC MODEL (0.2.0)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred invoked /plan for "Do the next work slice for tam-glot".
+  The plan's PH02 gate question (start 0.2.0 now, or hold for the
+  physical VT trial) timed out unanswered; the plan recommended
+  starting now, and Fred then said "go".
+
+DONE
+
+  - Bumped VERSION to 0.2.0.
+  - Extended the model in include/glot.h and src/model.c: SECTION,
+    LIST and CELL block kinds; every block carries nested children,
+    a stable document-local id, a depth, and (for cells) a column
+    span. Bounds: depth 64, 100,000 children per container, 16
+    million nodes per document. Freeing is one recursive walk, so
+    each note, asset and style buffer has one owner. Helpers flatten
+    a block's descendant text and collect leaf blocks in logical
+    order while fixed pages keep paint order.
+  - Migrated the DOCX reader (src/office.c): body content sits in a
+    SECTION container (a page break continues it under the same id
+    on the next page), consecutive list paragraphs group into LIST
+    containers, table cells are explicit CELL children holding their
+    own paragraph/item blocks (a list inside a cell is now a list),
+    and footnote/endnote references become zero-length runs at their
+    inline position carrying the note's stable anchor id plus a
+    display ordinal. The cited note's first block carries that id.
+    Safe link runs carry a stable destination id.
+  - Migrated the PPTX reader through the same structures where it
+    shares them: slide tables hold CELL children, and safe PPTX
+    links carry destination ids. Binary PPT and PDF readers keep
+    page-level blocks (a slide or PDF page is its own container).
+  - Marked filled rectangles decorative in all three readers
+    (PPTX shapes, binary PPT fills, PDF re+f paths): they keep their
+    paint position and geometry but sit outside the logical content
+    sequence, rendered aria-hidden in HTML.
+  - Migrated the writers: render.c walks leaves, so SECTION and LIST
+    containers are transparent to text/Markdown/HTML/CSS with the
+    same block indices and grouping as before; table rows render
+    from CELL children (lists inside cells become real lists in
+    HTML); note references render as a superscript link to the note
+    in HTML and [n] in Markdown (text output is unchanged);
+    pdf_write.c walks leaves for paint order and rows from cells.
+  - Added tests/model-fixtures.lua (pure Lua 5.5): a DOCX with a
+    two-item ordered list inside a table cell and a footnote
+    reference between runs, and a one-page PDF with a filled
+    rectangle beside its only text. Wired into tests/check.sh with
+    order, anchor-destination, cell and decorativeness checks.
+  - Documented the model, its bounds and the decorative marking in
+    arch/conversion.md.
+
+FAILED
+
+  Nothing left failing. Two defects were found and fixed in this
+  slice: the first build segfaulted in the new id-to-key map because
+  the keys and values arrays shared one capacity counter, so the
+  values array was never allocated (found by the sanitizer build;
+  fixed with a separate capacity). The first model DOCX fixture
+  also failed to open because its relationship parts used the
+  officeDocument namespace instead of the package-relationships
+  namespace (fixture bug, fixed). Known edges kept equivalent to
+  0.1.x behaviour: a page break inside a table cell rejoins the
+  section at page level, nested-table text is excluded from a
+  cell's flattened text, and text output carries no note marker.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run was outside the agent sandbox. All 20 routes
+  on the committed fixtures are byte-identical to the captured
+  0.1.7 baseline. A clean rebuild is offline (ldd: libc only);
+  scratch-prefix install, run, and uninstall pass.
+
+HANDOFF
+
+  PH02 is under way at 0.2.0. Next agent slice is 0.2.1 (Word
+  heading/list inheritance, numbering restarts, merged cells) in
+  plans/P02-fidelity.md. The physical VT acceptance of 0.1.0,
+  0.1.1 and the 0.1.7 closing build still waits for Fred.

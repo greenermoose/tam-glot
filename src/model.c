@@ -2,6 +2,7 @@
 #include <tam_uni.h>
 #include <tam_pager.h>
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -112,16 +113,92 @@ Page *page_add(Document *d, double width, double height, bool fixed)
     return p;
 }
 
+static bool node_reserve(Document *d)
+{
+    if (d->nodes >= GLOT_MAX_NODES || d->next_id == UINT_MAX) {
+        failure(d, "too many document elements or out of memory");
+        return false;
+    }
+    ++d->nodes;
+    return true;
+}
+
 Block *block_add(Document *d, Page *p, Kind kind)
 {
-    if (p->len == 100000 ||
+    if (p->len == 100000 || !node_reserve(d) ||
         !grow((void **)&p->blocks, &p->cap, p->len + 1, sizeof(*p->blocks))) {
         failure(d, "too many document elements or out of memory");
         return NULL;
     }
     Block *b = &p->blocks[p->len++];
-    *b = (Block){.kind = kind};
+    *b = (Block){.kind = kind, .id = ++d->next_id};
     return b;
+}
+
+Block *child_add(Document *d, Block *parent, Kind kind)
+{
+    if (!parent || parent->depth >= GLOT_MAX_DEPTH ||
+        parent->children_len >= GLOT_MAX_CHILDREN || !node_reserve(d) ||
+        !grow((void **)&parent->children, &parent->children_cap,
+              parent->children_len + 1, sizeof(*parent->children))) {
+        failure(d, "document structure too deep or too large");
+        return NULL;
+    }
+    Block *b = &parent->children[parent->children_len++];
+    *b = (Block){.kind = kind, .id = ++d->next_id, .depth = parent->depth + 1};
+    return b;
+}
+
+bool block_flat_text(const Block *b, Buffer *out)
+{
+    if (b->text.len && !append(out, b->text.data, b->text.len))
+        return false;
+    for (size_t i = 0; i < b->children_len; ++i) {
+        const Block *c = &b->children[i];
+        if (c->kind == TABLE_ROW)
+            continue;
+        Buffer child = {0};
+        if (!block_flat_text(c, &child)) {
+            free(child.data);
+            return false;
+        }
+        if (child.len) {
+            if (out->len && !puts_buf(out, "\n")) {
+                free(child.data);
+                return false;
+            }
+            if (!append(out, child.data, child.len)) {
+                free(child.data);
+                return false;
+            }
+        }
+        free(child.data);
+    }
+    return true;
+}
+
+size_t block_leaf_count(const Block *blocks, size_t len)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < len; ++i) {
+        const Block *b = &blocks[i];
+        count += (b->kind == SECTION || b->kind == LIST) && b->children_len
+                     ? block_leaf_count(b->children, b->children_len)
+                     : 1;
+    }
+    return count;
+}
+
+void block_collect_leaves(const Block *blocks, size_t len,
+                          const Block **out, size_t *used)
+{
+    for (size_t i = 0; i < len; ++i) {
+        const Block *b = &blocks[i];
+        if ((b->kind == SECTION || b->kind == LIST) && b->children_len)
+            block_collect_leaves(b->children, b->children_len, out, used);
+        else
+            out[(*used)++] = b;
+    }
 }
 
 bool failure(Document *d, const char *message)
@@ -140,18 +217,25 @@ void loss(Document *d, const char *message)
         fputs("tam-glot: warning: further warnings omitted\n", stderr);
 }
 
+static void block_free(Block *blocks, size_t len)
+{
+    for (size_t j = 0; j < len; ++j) {
+        Block *b = &blocks[j];
+        free(b->text.data);
+        for (size_t k = 0; k < b->runs_len; ++k)
+            free(b->runs[k].link);
+        free(b->runs);
+        free(b->image.data);
+        block_free(b->children, b->children_len);
+        free(b->children);
+    }
+}
+
 void doc_free(Document *d)
 {
     for (size_t i = 0; i < d->len; ++i) {
         Page *p = &d->pages[i];
-        for (size_t j = 0; j < p->len; ++j) {
-            free(p->blocks[j].text.data);
-            for (size_t k = 0; k < p->blocks[j].runs_len; ++k)
-                free(p->blocks[j].runs[k].link);
-            free(p->blocks[j].runs);
-            free(p->blocks[j].colspans);
-            free(p->blocks[j].image.data);
-        }
+        block_free(p->blocks, p->len);
         free(p->blocks);
     }
     free(d->pages);

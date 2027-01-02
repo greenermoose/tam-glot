@@ -3,6 +3,7 @@
 #include <yxml.h>
 #include <tam_uni.h>
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -308,6 +309,42 @@ invalid:
 }
 
 typedef struct {
+    char **keys;
+    unsigned *vals;
+    size_t len, cap, vcap;
+} IdMap;
+
+static unsigned idmap_id(IdMap *m, Document *d, const char *key)
+{
+    if (!m || !key)
+        return 0;
+    for (size_t i = 0; i < m->len; ++i)
+        if (!strcmp(m->keys[i], key))
+            return m->vals[i];
+    if (d->next_id == UINT_MAX ||
+        !grow((void **)&m->keys, &m->cap, m->len + 1, sizeof(*m->keys)) ||
+        !grow((void **)&m->vals, &m->vcap, m->len + 1, sizeof(*m->vals)))
+        return 0;
+    char *copy = strdup(key);
+    if (!copy)
+        return 0;
+    m->keys[m->len] = copy;
+    m->vals[m->len] = ++d->next_id;
+    return m->vals[m->len++];
+}
+
+static void idmap_free(IdMap *m)
+{
+    if (!m)
+        return;
+    for (size_t i = 0; i < m->len; ++i)
+        free(m->keys[i]);
+    free(m->keys);
+    free(m->vals);
+    free(m);
+}
+
+typedef struct {
     Document *doc;
     Page *page;
     mz_zip_archive zip;
@@ -316,6 +353,10 @@ typedef struct {
     char part[512];
     bool page_break;
     unsigned slide;
+    Block *parent, *section, *list, *list_parent;
+    unsigned list_level, pending_note, note_refs;
+    bool list_numbered;
+    IdMap *links, *notes;
 } Word;
 
 static bool entry(Word *w, const char *name, Buffer *data)
@@ -514,7 +555,24 @@ static Block *word_block(Word *w, Kind kind)
         if (!w->page)
             return NULL;
         w->page_break = false;
+        w->list = NULL;
+        if (w->parent && w->section) {
+            /* A section spanning a page break continues as a new SECTION
+               node carrying the same stable id on the new page. Content
+               after a break inside a deeper container (a cell) rejoins
+               the section; the container itself stays on its own page. */
+            Block *s = block_add(w->doc, w->page, SECTION);
+            if (!s)
+                return NULL;
+            s->id = w->section->id;
+            w->section = s;
+            w->parent = s;
+        } else if (w->parent) {
+            w->parent = NULL;
+        }
     }
+    if (w->parent)
+        return child_add(w->doc, w->parent, kind);
     return block_add(w->doc, w->page, kind);
 }
 
@@ -610,36 +668,6 @@ static bool append_word_text(Buffer *b, const char *s, bool preserve)
     return true;
 }
 
-static bool word_flatten(Buffer *b, Node *n, bool preserve)
-{
-    bool first_p = true;
-    for (; n; n = n->next) {
-        bool p = space_preserved(n, preserve);
-        if (is_w(n, "t")) {
-            if (!append_word_text(b, text(n), p))
-                return false;
-        } else if (is_w(n, "tab")) {
-            if (!puts_buf(b, "\t"))
-                return false;
-        } else if (is_w(n, "br") || is_w(n, "cr")) {
-            if (!puts_buf(b, "\n"))
-                return false;
-        } else if (is_w(n, "p")) {
-            if (!first_p && !puts_buf(b, "\n"))
-                return false;
-            first_p = false;
-            if (!word_flatten(b, n->child, p))
-                return false;
-        } else if (is_w(n, "r") || is_w(n, "hyperlink") || is_w(n, "ins") ||
-                   is_w(n, "sdt") || is_w(n, "sdtContent") ||
-                   is_w(n, "fldSimple") || is_w(n, "smartTag")) {
-            if (!word_flatten(b, n->child, p))
-                return false;
-        }
-    }
-    return true;
-}
-
 static bool flatten(Buffer *b, Node *n)
 {
     for (; n; n = n->next) {
@@ -704,21 +732,46 @@ static Block *para_block(Word *w, ParaState *ps)
     if (ps->cur)
         return ps->cur;
     Kind k = ps->used_kind && ps->kind == ITEM ? PARAGRAPH : ps->kind;
-    Block *b = word_block(w, k);
-    if (!b)
-        return NULL;
+    Block *b;
+    if (k == ITEM) {
+        if (!w->list || w->list_parent != w->parent ||
+            w->list_level != ps->level || w->list_numbered != ps->numbered) {
+            Block *list = word_block(w, LIST);
+            if (!list)
+                return NULL;
+            w->list = list;
+            w->list_parent = w->parent;
+            w->list_level = ps->level;
+            w->list_numbered = ps->numbered;
+            list->level = ps->level;
+            list->numbered = ps->numbered;
+        }
+        b = child_add(w->doc, w->list, ITEM);
+        if (!b)
+            return NULL;
+    } else {
+        w->list = NULL;
+        b = word_block(w, k);
+        if (!b)
+            return NULL;
+    }
     b->style = ps->style;
     b->level = ps->level;
     b->color = ps->color;
     b->size = ps->size;
     b->numbered = k == ITEM ? ps->numbered : false;
     b->has_color = ps->has_color;
+    if (w->pending_note && k == NOTE) {
+        b->note_id = w->pending_note;
+        w->pending_note = 0;
+    }
     ps->cur = b;
     ps->used_kind = true;
     return b;
 }
 
-static bool flush_run(Block *b, size_t start, const Block *sv, const char *target)
+static bool flush_run(Block *b, size_t start, const Block *sv, const char *target,
+                      unsigned link_id)
 {
     if (!b || start == b->text.len)
         return true;
@@ -728,7 +781,8 @@ static bool flush_run(Block *b, size_t start, const Block *sv, const char *targe
     Run *r = &b->runs[b->runs_len++];
     *r = (Run){.start = start, .end = b->text.len,
                .style = sv->style, .size = sv->size,
-               .color = sv->color, .has_color = sv->has_color};
+               .color = sv->color, .has_color = sv->has_color,
+               .link_id = link_id};
     if (target && !(r->link = strdup(target)))
         return false;
     return true;
@@ -742,6 +796,7 @@ static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool p
     Node *p = w_child(n, "rPr");
     inherited(w, &sv, style(w->styles, w_val(w_child(p, "rStyle"))), 0);
     run_style(&sv, p);
+    unsigned link_id = target ? idmap_id(w->links, w->doc, target) : 0;
 
     size_t start = ps->cur ? ps->cur->text.len : 0;
     for (Node *v = n->child; v; v = v->next) {
@@ -780,7 +835,7 @@ static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool p
         } else if (is_w(v, "br")) {
             const char *type = w_attr(v, "type");
             if (type && !strcmp(type, "page")) {
-                if (!flush_run(ps->cur, start, &sv, target))
+                if (!flush_run(ps->cur, start, &sv, target, link_id))
                     return false;
                 w->page_break = true;
                 ps->cur = NULL;
@@ -794,14 +849,41 @@ static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool p
                 if (!puts_buf(&b->text, "\n"))
                     return false;
             }
+        } else if (is_w(v, "footnoteReference") ||
+                   is_w(v, "endnoteReference")) {
+            if (!flush_run(ps->cur, start, &sv, target, link_id))
+                return false;
+            const char *src = w_attr(v, "id");
+            if (src) {
+                char key[80];
+                snprintf(key, sizeof key, "%s:%s",
+                         is_w(v, "footnoteReference") ? "fn" : "en", src);
+                unsigned anchor = idmap_id(w->notes, w->doc, key);
+                if (anchor) {
+                    Block *b = para_block(w, ps);
+                    if (!b)
+                        return false;
+                    if (b->runs_len >= 100000 ||
+                        !grow((void **)&b->runs, &b->runs_cap, b->runs_len + 1,
+                              sizeof(Run)))
+                        return false;
+                    Run *r = &b->runs[b->runs_len++];
+                    *r = (Run){.start = b->text.len, .end = b->text.len,
+                               .style = sv.style, .size = sv.size,
+                               .color = sv.color, .has_color = sv.has_color,
+                               .note_id = anchor, .note_ref = ++w->note_refs};
+                }
+            }
+            start = ps->cur ? ps->cur->text.len : 0;
         } else if (is_w(v, "drawing")) {
-            if (!flush_run(ps->cur, start, &sv, target))
+            if (!flush_run(ps->cur, start, &sv, target, link_id))
                 return false;
             Page *before_page = w->page;
-            size_t before_len = w->page->len;
+            size_t before_nodes = w->doc->nodes;
             if (!image(w, v))
                 return false;
-            if (w->page != before_page || w->page->len > before_len) {
+            w->list = NULL;
+            if (w->page != before_page || w->doc->nodes > before_nodes) {
                 ps->cur = NULL;
                 start = 0;
             } else {
@@ -811,7 +893,7 @@ static bool word_run(Word *w, ParaState *ps, Node *n, const char *target, bool p
             loss(w->doc, "DOCX embedded object skipped");
         }
     }
-    return flush_run(ps->cur, start, &sv, target);
+    return flush_run(ps->cur, start, &sv, target, link_id);
 }
 
 static bool inlines(Word *w, ParaState *ps, Node *n, const char *target, bool preserve)
@@ -906,29 +988,37 @@ static bool blocks(Word *w, Node *parent, Kind kind, bool preserve)
             if (!paragraph(w, n, kind, p))
                 return false;
         } else if (is_w(n, "tbl")) {
+            w->list = NULL;
             for (Node *r = n->child; r; r = r->next) {
                 if (!is_w(r, "tr"))
                     continue;
                 Block *b = word_block(w, TABLE_ROW);
                 if (!b)
                     return false;
-                bool first = true;
                 for (Node *c = r->child; c; c = c->next) {
                     if (!is_w(c, "tc"))
                         continue;
-                    if ((!first && !puts_buf(&b->text, "\t")) ||
-                        !word_flatten(&b->text, c->child, space_preserved(c, p)))
+                    Block *cell = child_add(w->doc, b, CELL);
+                    if (!cell)
                         return false;
-                    first = false;
                     Node *tcpr = w_child(c, "tcPr");
-                    if (!grow((void **)&b->colspans, &b->cells_cap,
-                              b->cells + 1, sizeof(*b->colspans)))
-                        return false;
                     const char *span = w_val(w_child(tcpr, "gridSpan"));
                     unsigned long count = span ? strtoul(span, NULL, 10) : 1;
-                    b->colspans[b->cells++] = count > 0 && count <= 512 ? (unsigned)count : 1;
+                    cell->colspan = count > 0 && count <= 512 ? (unsigned)count : 1;
                     if (w_child(tcpr, "vMerge"))
                         loss(w->doc, "DOCX vertically merged cell represented as a plain cell");
+                    Block *save_parent = w->parent;
+                    w->parent = cell;
+                    w->list = NULL;
+                    bool ok = blocks(w, c, kind, p);
+                    w->parent = save_parent;
+                    w->list = NULL;
+                    if (!ok)
+                        return false;
+                    /* Keep the cell's own text as its flattened content
+                       for writers that consume cells as plain text. */
+                    if (!block_flat_text(cell, &cell->text))
+                        return false;
                 }
             }
         } else if (is_w(n, "sdt") || is_w(n, "sdtContent")) {
@@ -1055,8 +1145,14 @@ static bool word_notes(Word *w, Node *body, const char *ref_elem,
                          !strcmp(type, "continuationSeparator")))
                 continue;
             const char *id = w_attr(n, "id");
-            if (id && strlist_has(&ids, id))
+            if (id && strlist_has(&ids, id)) {
+                char key[80];
+                snprintf(key, sizeof key, "%s:%s",
+                         !strcmp(item_name, "footnote") ? "fn" : "en", id);
+                w->pending_note = idmap_id(w->notes, w->doc, key);
                 ok = word_subpart_blocks(w, path, NULL, n, NOTE);
+                w->pending_note = 0;
+            }
         }
     }
     tree_free(root);
@@ -1188,6 +1284,7 @@ static bool presentation_run(Word *w, Block *b, Node *run, Node *defaults)
     const char *href=id ? attr(rel(w->rels,id,NULL),"Target") : NULL;
     if (safe_link(href)) {
         if (!(r->link=strdup(href))) return false;
+        r->link_id=idmap_id(w->links,w->doc,href);
     } else if (href) loss(w->doc,"unsafe PPTX link skipped");
     return true;
 }
@@ -1241,14 +1338,14 @@ static bool slide_table(Word *w, Node *shape, Area a)
         for (Node *c=r->child;c;c=c->next) {
             if (!is(c,"tc"))
                 continue;
-            if (b->cells && !puts_buf(&b->text,"\t"))
+            Block *cell=child_add(w->doc,b,CELL);
+            if (!cell)
                 return false;
-            if (!flatten(&b->text,c->child) ||
-                !grow((void **)&b->colspans,&b->cells_cap,b->cells+1,sizeof(unsigned)))
+            if (!flatten(&cell->text,c->child))
                 return false;
             const char *cols=attr(c,"gridSpan");
             long n=cols ? strtol(cols,NULL,10) : 1;
-            b->colspans[b->cells++]=n>0 && n<=512 ? (unsigned)n : 1;
+            cell->colspan=n>0 && n<=512 ? (unsigned)n : 1;
         }
     }
     return true;
@@ -1304,6 +1401,7 @@ static bool shapes(Word *w,Node *tree,Node *layout,Node *master,
                 if (!b) return false;
                 b->x=a.x; b->y=a.y; b->w=a.w; b->h=a.h;
                 b->has_color=b->positioned=true; b->color=color;
+                b->decorative=true;
             } else if (!notes && (child(props,"custGeom") ||
                        (preset && strcmp(preset,"rect")))) {
                 loss(w->doc,"unsupported PPTX shape geometry");
@@ -1400,8 +1498,18 @@ static bool presentation(Word *w,Node *main)
 bool read_office(Document *d, const Buffer *in, Format required)
 {
     Word w = {.doc = d};
-    if (!mz_zip_reader_init_mem(&w.zip, in->data, in->len, 0))
+    w.links = calloc(1, sizeof *w.links);
+    w.notes = calloc(1, sizeof *w.notes);
+    if (!w.links || !w.notes) {
+        idmap_free(w.links);
+        idmap_free(w.notes);
+        return failure(d, "out of memory");
+    }
+    if (!mz_zip_reader_init_mem(&w.zip, in->data, in->len, 0)) {
+        idmap_free(w.links);
+        idmap_free(w.notes);
         return failure(d, "invalid ZIP container");
+    }
     Node *package = xml(&w, "_rels/.rels");
     Node *main = NULL;
     bool ok = part_path(w.part, "", rel(package, NULL, "officeDocument")) &&
@@ -1432,13 +1540,25 @@ bool read_office(Document *d, const Buffer *in, Format required)
     if (y < 72 || y > 14400) y = 792;
     w.page = page_add(d, x, y, false);
     bool root_preserve = space_preserved(main, false);
-    ok = w.page &&
-         word_headers(&w, body, "headerReference", "header", "hdr") &&
-         blocks(&w, body, PARAGRAPH, root_preserve) &&
+    ok = w.page && word_headers(&w, body, "headerReference", "header", "hdr");
+    if (ok) {
+        w.section = block_add(d, w.page, SECTION);
+        ok = w.section != NULL;
+        if (ok)
+            w.parent = w.section;
+    }
+    if (ok)
+        ok = blocks(&w, body, PARAGRAPH, root_preserve);
+    w.parent = NULL;
+    w.section = NULL;
+    w.list = NULL;
+    ok = ok &&
          word_notes(&w, body, "footnoteReference", "footnotes", "footnotes", "footnote") &&
          word_notes(&w, body, "endnoteReference", "endnotes", "endnotes", "endnote") &&
          word_headers(&w, body, "footerReference", "footer", "ftr");
 done:
+    idmap_free(w.links);
+    idmap_free(w.notes);
     tree_free(package);
     tree_free(main);
     tree_free(w.rels);

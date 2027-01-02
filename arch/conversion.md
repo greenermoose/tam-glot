@@ -2,10 +2,22 @@
 
 The CLI bounds input to 256 MiB, reads it fully, and selects a reader
 from the signature and the Office package relationship. It builds an
-ordered model of pages, blocks and run spans. A fixed page keeps its
-dimensions and each object's coordinates in points. Word uses flowing
-blocks and carries page boundaries and dimensions. Writers consume the
-same model, including safe link targets and raster assets.
+ordered model of pages, blocks and run spans. Since 0.2.0 the model is
+a tree: Word content sits in SECTION containers (a section spanning a
+page break continues as a new SECTION carrying the same stable id),
+consecutive list paragraphs form LIST containers of ITEM blocks, and
+table rows hold explicit CELL children whose own blocks carry the cell
+content. Every block, note destination and safe link target gets a
+stable document-local id; a footnote or endnote reference is a
+zero-length run at its inline position naming its note's id, and the
+cited note's first block carries that id for writers to link to.
+A fixed page keeps its dimensions and each object's coordinates in
+points and its paint order; filled rectangles and other decorative
+fixed objects are marked decorative and stay outside the logical
+content sequence. Word uses flowing blocks and carries page
+boundaries and dimensions. Writers consume the same model, including
+safe link targets and raster assets: text, Markdown and HTML follow
+the logical sequence, fixed pages follow paint order.
 
 Output is staged before publication. A named destination is written to
 a temporary sibling in the same directory with the mode allowed by the
@@ -31,7 +43,9 @@ error.
 Input is bounded at 256 MiB. Decoded data across a conversion is bounded
 at 512 MiB in total; a single Office part may expand to at most 256 MiB,
 and an XML part is parsed only up to 32 MiB. A document holds at most
-10,000 pages and 100,000 blocks per page. PDF streams, ZIP entries, and
+10,000 pages and 100,000 blocks per page. The semantic tree is bounded
+too: nesting depth at most 64, at most 100,000 children per container,
+and at most 16 million model nodes in a document. PDF streams, ZIP entries, and
 the binary PPT compound file are read under these bounds, and reference
 walks terminate on cycles: sector chains, persist chains, and the PDF
 page tree (whose node visits are also limited relative to the cross-
@@ -52,9 +66,13 @@ neither a file nor standard output.
   Transitional OOXML namespace and part identity, including relocated
   parts and relative package targets. It retains paragraph and run
   styling, `xml:space="preserve"` whitespace, tabs, line breaks,
-  explicit page breaks, inline picture order, simple lists, table text
-  and column spans, embedded PNG/JPEG, and referenced header, footer
-  and note text. Unreferenced parts, external media, and unsafe links
+  explicit page breaks, inline picture order, simple lists (grouped
+  into LIST containers, including lists inside table cells), table
+  cells as explicit CELL blocks with column spans, embedded PNG/JPEG,
+  and referenced header, footer and note text. A note reference is
+  anchored inline (a superscript link in HTML, `[n]` in Markdown) to
+  its note; safe links carry a stable document-local anchor id in
+  HTML. Unreferenced parts, external media, and unsafe links
   are kept inert. Section flow, vertical merges, and floating text
   remain approximate. Headers, footers and referenced notes are
   collected around the body.
@@ -70,9 +88,12 @@ neither a file nor standard output.
 - PDF uses cross-references and object streams, page resource
   inheritance, Unicode font maps, basic graphics and supported raster
   XObjects. Text extraction sorts positioned lines geometrically.
-  Tagged reading order, general graphics, actual source fonts for
-  HTML, and OCR remain outside this build. PDF identity conversion
-  copies bytes, so it carries the original PDF's contents and actions.
+  Filled rectangles are marked decorative (hidden from assistive
+  technology in HTML, absent from text extraction) while remaining in
+  paint order. Tagged reading order, general graphics, actual source
+  fonts for HTML, and OCR remain outside this build. PDF identity
+  conversion copies bytes, so it carries the original PDF's contents
+  and actions.
 - The PDF writer embeds bundled font faces, creates Unicode maps,
   reflows Word text and draws fixed pages. It writes safe web link
   annotations and fixed-page speaker notes. Layout and font matching

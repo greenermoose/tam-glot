@@ -447,10 +447,29 @@ static bool write_row(Writer *w, Sheet *s, const Block *b)
             return false;
         top=s->y;
     }
-    const char *p=b->text.data ? (const char *)b->text.data : "";
+    Buffer joined={0};
+    if (b->children_len) {
+        for (size_t i=0;i<b->children_len;++i) {
+            const Block *cell=&b->children[i];
+            Buffer flat={0};
+            bool ok=cell->text.len ? append(&joined,cell->text.data,cell->text.len)
+                                   : block_flat_text(cell,&flat);
+            if (ok && flat.data)
+                ok=append(&joined,flat.data,flat.len);
+            free(flat.data);
+            if (!ok || (i+1<b->children_len && !puts_buf(&joined,"\t"))) {
+                free(joined.data);
+                return false;
+            }
+        }
+    }
+    const char *p=joined.data ? (const char *)joined.data :
+                  b->text.data ? (const char *)b->text.data : "";
     size_t columns=0;
-    for (size_t i=0;i<b->cells;++i)
-        columns+=b->colspans[i];
+    if (b->children_len) {
+        for (size_t i=0;i<b->children_len;++i)
+            columns+=b->children[i].colspan ? b->children[i].colspan : 1;
+    }
     if (!columns)
         columns=1;
     double unit=available/columns;
@@ -458,7 +477,7 @@ static bool write_row(Writer *w, Sheet *s, const Block *b)
     do {
         const char *end=strchr(p,'\t');
         if (!end) end=p+strlen(p);
-        unsigned span=i<b->cells ? b->colspans[i] : 1;
+        unsigned span=i<b->children_len && b->children[i].colspan ? b->children[i].colspan : 1;
         double cell_width=span*unit;
         fprintf(s->content,"q .7 .7 .7 RG .5 w %.3f %.3f %.3f %.3f re S Q\n",
                 x,s->source->height-top-row,cell_width,row);
@@ -476,14 +495,17 @@ static bool write_row(Writer *w, Sheet *s, const Block *b)
             loss(w->doc,"PDF table cell text may exceed its column");
         }
         double left=x+4;
-        if (!paint(w,s,0,0,NULL,p,end,&left,s->source->height-top-14,size))
+        if (!paint(w,s,0,0,NULL,p,end,&left,s->source->height-top-14,size)) {
+            free(joined.data);
             return false;
+        }
         x+=cell_width;
         if (!*end)
             break;
         p=end+1;
         ++i;
     } while (true);
+    free(joined.data);
     if (!b->positioned)
         s->y=top+row;
     return true;
@@ -578,8 +600,17 @@ bool render_pdf(Document *d, FILE *out)
     for (size_t i = 0; ok && i < d->len; ++i) {
         Sheet s = {.source = &d->pages[i]};
         ok = sheet_begin(&s);
-        for (size_t j = 0; ok && j < s.source->len; ++j)
-            ok = write_block(&w, &s, &s.source->blocks[j]);
+        size_t leaf_count = block_leaf_count(s.source->blocks, s.source->len);
+        const Block **leaves = leaf_count ? malloc(leaf_count * sizeof(*leaves)) : NULL;
+        if (leaf_count && !leaves)
+            ok = failure(d, "out of memory writing PDF");
+        if (ok && leaf_count) {
+            size_t used = 0;
+            block_collect_leaves(s.source->blocks, s.source->len, leaves, &used);
+            for (size_t j = 0; ok && j < leaf_count; ++j)
+                ok = write_block(&w, &s, leaves[j]);
+        }
+        free(leaves);
         if (ok)
             ok = sheet_end(&w, &s);
         if (s.content)

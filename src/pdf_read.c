@@ -1016,6 +1016,7 @@ static bool execute(View *v, State *s, Bytes data, unsigned depth)
                 if (!b) return false;
                 box(v,s->ctm,b,s->rect[0],s->rect[1],s->rect[2],s->rect[3]);
                 b->has_color=true; b->color=s->color;
+                b->decorative=true;
             } else v->skipped=true;
             s->pending=false;
         } else if (eq(op,"n")) s->pending=false;

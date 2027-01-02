@@ -372,6 +372,7 @@ static bool drawing(Slide *slide, Slice s, unsigned depth)
                             return false;
                         b->x = x; b->y = y; b->w = w; b->h = h;
                         b->positioned = b->has_color = true;
+                        b->decorative = true;
                         b->color = (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16);
                     }
                 }

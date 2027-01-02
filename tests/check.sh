@@ -456,6 +456,59 @@ test ! -e "$tmp/pdf-loss-strict.txt"
 
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
+
+# Shared semantic model (0.2.0): a list inside a table cell, a note
+# reference at its inline position, and a decorative fixed rectangle
+# outside the logical content sequence.
+"${LUA:-lua}" "$here/model-fixtures.lua" "$tmp"
+"$glot" "$tmp/model.docx" >"$tmp/model.txt" 2>"$tmp/model.err"
+test ! -s "$tmp/model.err"
+grep -Fq 'Before note after note' "$tmp/model.txt"
+grep -Fq 'Model note text' "$tmp/model.txt"
+grep -Fxq 'Cell item one' "$tmp/model.txt"
+grep -Fq "$(printf 'Cell item two\tPlain cell')" "$tmp/model.txt"
+"$glot" "$tmp/model.docx" -t md >"$tmp/model.md" 2>"$tmp/model.err"
+test ! -s "$tmp/model.err"
+grep -Fq 'Before note[1] after note' "$tmp/model.md"
+grep -Fq '| Cell item one<br>Cell item two | Plain cell |' "$tmp/model.md"
+"$glot" "$tmp/model.docx" -o "$tmp/model.html" 2>"$tmp/model.err"
+test ! -s "$tmp/model.err"
+grep -Fq '<li>Cell item one</li>' "$tmp/model.html"
+grep -Fq '<li>Cell item two</li>' "$tmp/model.html"
+grep -Fq '<td colspan="1">Plain cell</td>' "$tmp/model.html"
+CHECK_FILE="$tmp/model.html" "${LUA:-lua}" -e '
+local f = assert(io.open(os.getenv("CHECK_FILE"), "rb"))
+local html = f:read("*a")
+f:close()
+local b_cell = assert(html:find("<td colspan=\"1\"><ol>", 1, true),
+    "list cell does not open an ordered list in its cell")
+local i1 = assert(html:find("<li>Cell item one</li>", 1, true))
+local i2 = assert(html:find("<li>Cell item two</li>", 1, true))
+local plain = assert(html:find("<td colspan=\"1\">Plain cell</td>", 1, true))
+assert(b_cell < i1 and i1 < i2 and i2 < plain, "list-in-cell order broken")
+local before = assert(html:find("Before note", 1, true))
+local ref = assert(html:find("<sup id=\"noteref-", 1, true))
+local after = assert(html:find(" after note", 1, true))
+assert(before < ref and ref < after, "note reference not at its inline position")
+local anchor = assert(html:match("href=\"#note%-%d+\""))
+local note_id = assert(anchor:match("note%-(%d+)"))
+assert(html:find("id=\"note-" .. note_id .. "\"", 1, true),
+    "note destination missing for its reference")
+assert(html:find("Model note text", 1, true), "cited note text missing")
+if html:find("SEPARATOR DECOY", 1, true) then
+    error("separator note leaked into output")
+end
+'
+"$glot" "$tmp/decor.pdf" >"$tmp/decor.txt" 2>"$tmp/decor.err"
+test ! -s "$tmp/decor.err"
+printf 'Decorative page\n' >"$tmp/decor.expected"
+cmp "$tmp/decor.txt" "$tmp/decor.expected"
+"$glot" "$tmp/decor.pdf" -o "$tmp/decor.html" 2>"$tmp/decor.err"
+test ! -s "$tmp/decor.err"
+grep -Fq 'aria-hidden="true"' "$tmp/decor.html"
+"$glot" "$tmp/decor.pdf" -o "$tmp/decor.copy.pdf" 2>"$tmp/decor.err"
+cmp "$tmp/decor.pdf" "$tmp/decor.copy.pdf"
+
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"
 "${LUA:-lua}" "$here/pipeline.lua" "$glot" "$fixtures" "$tmp"
 printf '%s\n' 'Conversion matrix, CLI and pipeline checks passed'

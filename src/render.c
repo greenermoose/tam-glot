@@ -30,6 +30,19 @@ static void md_escape(FILE *out, const char *s, bool table)
     }
 }
 
+static const Block **page_leaves(const Page *p, size_t *count)
+{
+    *count = block_leaf_count(p->blocks, p->len);
+    if (!*count)
+        return NULL;
+    const Block **leaves = malloc(*count * sizeof(*leaves));
+    if (!leaves)
+        return NULL;
+    size_t used = 0;
+    block_collect_leaves(p->blocks, p->len, leaves, &used);
+    return leaves;
+}
+
 static void css(FILE *out, const Document *d)
 {
     fputs("body{margin:1rem auto;max-width:70rem;padding:0 1rem;"
@@ -51,8 +64,10 @@ static void css(FILE *out, const Document *d)
                 fprintf(out,";background:#%06x",p->background);
             fputs("}\n",out);
         }
-        for (size_t j = 0; j < p->len; ++j) {
-            const Block *b = &p->blocks[j];
+        size_t leaf_count = 0;
+        const Block **leaves = page_leaves(p, &leaf_count);
+        for (size_t j = 0; j < leaf_count; ++j) {
+            const Block *b = leaves[j];
             for (size_t k = 0; k < b->runs_len; ++k) {
                 const Run *r = &b->runs[k];
                 if (r->size > 0 || r->has_color) {
@@ -79,6 +94,7 @@ static void css(FILE *out, const Document *d)
                 fprintf(out, "%s:#%06x;", b->kind == RECT ? "background" : "color", b->color);
             fputs("}\n", out);
         }
+        free(leaves);
     }
 }
 
@@ -98,11 +114,13 @@ static void base64(FILE *out, const Buffer *b)
 }
 
 static void html_inline(FILE *out, const char *s, size_t len, unsigned style,
-                        const char *link)
+                        const char *link, unsigned link_id)
 {
     if (safe_link(link)) {
         fputs("<a href=\"", out);
         html_escape(out, link);
+        if (link_id)
+            fprintf(out, "\" data-anchor=\"%u", link_id);
         fputs("\">", out);
     }
     if (style & BOLD) fputs("<strong>", out);
@@ -122,12 +140,119 @@ static void html_text(FILE *out, const Block *b, size_t page, size_t index)
 {
     const char *s = (const char *)b->text.data;
     if (!b->runs_len)
-        html_inline(out, s, b->text.len, b->style, NULL);
+        html_inline(out, s, b->text.len, b->style, NULL, 0);
     for (size_t i = 0; i < b->runs_len; ++i) {
         const Run *r = &b->runs[i];
+        if (r->note_id && r->start == r->end) {
+            fprintf(out, "<sup id=\"noteref-%u\"><a href=\"#note-%u\">[%u]</a>"
+                         "</sup>", r->note_id, r->note_id,
+                    r->note_ref ? r->note_ref : r->note_id);
+            continue;
+        }
         fprintf(out, "<span class=\"r%zu-%zu-%zu\">", page, index, i);
-        html_inline(out, s + r->start, r->end - r->start, r->style, r->link);
+        html_inline(out, s + r->start, r->end - r->start, r->style, r->link,
+                    r->link_id);
         fputs("</span>", out);
+    }
+}
+
+static void html_flat(FILE *out, const Block *b)
+{
+    Buffer flat = {0};
+    if (block_flat_text(b, &flat) && flat.data)
+        html_escape(out, (const char *)flat.data);
+    free(flat.data);
+}
+
+static void html_row_cells(FILE *out, const Block *b);
+
+static void html_cell_content(FILE *out, const Block *cell)
+{
+    bool first = true;
+    const char *open = NULL;
+    for (size_t i = 0; i < cell->children_len; ++i) {
+        const Block *c = &cell->children[i];
+        if (c->kind == LIST) {
+            if (open)
+                fprintf(out, "</%s>\n", open);
+            open = NULL;
+            const char *tag = c->numbered ? "ol" : "ul";
+            fprintf(out, "<%s>\n", tag);
+            for (size_t j = 0; j < c->children_len; ++j) {
+                fputs("<li>", out);
+                html_flat(out, &c->children[j]);
+                fputs("</li>\n", out);
+            }
+            fprintf(out, "</%s>\n", tag);
+            first = false;
+            continue;
+        }
+        if (c->kind == ITEM) {
+            const char *tag = c->numbered ? "ol" : "ul";
+            if (!open || strcmp(open, tag)) {
+                if (open)
+                    fprintf(out, "</%s>\n", open);
+                fprintf(out, "<%s>\n", tag);
+                open = tag;
+            }
+            fputs("<li>", out);
+            html_flat(out, c);
+            fputs("</li>\n", out);
+            first = false;
+            continue;
+        }
+        if (open) {
+            fprintf(out, "</%s>\n", open);
+            open = NULL;
+        }
+        if (c->kind == TABLE_ROW) {
+            if (!first)
+                fputc('\n', out);
+            fputs("<table>\n", out);
+            html_row_cells(out, c);
+            fputs("</table>\n", out);
+        } else if (c->kind == PICTURE) {
+            if (!first)
+                fputc('\n', out);
+            fputs("<img alt=\"", out);
+            html_escape(out, (const char *)c->text.data);
+            fprintf(out, "\" src=\"data:%s;base64,", c->mime);
+            base64(out, &c->image);
+            fputs("\">", out);
+        } else if (c->kind == SECTION) {
+            if (!first)
+                fputc('\n', out);
+            html_cell_content(out, c);
+        } else {
+            if (!first)
+                fputc('\n', out);
+            html_flat(out, c);
+        }
+        first = false;
+    }
+    if (open)
+        fprintf(out, "</%s>\n", open);
+}
+
+static void html_row_cells(FILE *out, const Block *b)
+{
+    const char *start = b->positioned ?
+        "<span class=\"cell\" role=\"cell\" aria-colspan=\"%u\">" : "<td colspan=\"%u\">";
+    const char *end = b->positioned ? "</span>" : "</td>";
+    if (!b->children_len) {
+        fprintf(out, start, 1);
+        html_escape(out, (const char *)b->text.data);
+        fputs(end, out);
+        return;
+    }
+    for (size_t i = 0; i < b->children_len; ++i) {
+        const Block *cell = &b->children[i];
+        fprintf(out, start, cell->colspan ? cell->colspan : 1);
+        if (cell->children_len)
+            html_cell_content(out, cell);
+        else
+            html_escape(out, (const char *)cell->text.data);
+        fputs(end, out);
     }
 }
 
@@ -140,6 +265,10 @@ static void html_block(FILE *out, const Block *b, size_t page, size_t index)
     fprintf(out, "<%s class=\"%s%s%sb%zu-%zu\"", tag, b->positioned ? "pos " : "",
             b->hidden ? "hidden " : "", b->positioned && b->kind == TABLE_ROW ? "row " : "",
             page, index);
+    if (b->kind == NOTE && b->note_id)
+        fprintf(out, " id=\"note-%u\"", b->note_id);
+    if (b->decorative)
+        fputs(" aria-hidden=\"true\"", out);
     if (b->kind == PICTURE) {
         fputs(" alt=\"", out);
         html_escape(out, (const char *)b->text.data);
@@ -152,22 +281,7 @@ static void html_block(FILE *out, const Block *b, size_t page, size_t index)
         fputs(" role=\"row\"", out);
     fputc('>', out);
     if (b->kind == TABLE_ROW) {
-        size_t cell = 0;
-        const char *start = b->positioned ?
-            "<span class=\"cell\" role=\"cell\" aria-colspan=\"%u\">" : "<td colspan=\"%u\">";
-        const char *end = b->positioned ? "</span>" : "</td>";
-        fprintf(out, start, b->cells ? b->colspans[cell] : 1);
-        const char *s = (const char *)b->text.data;
-        for (; s && *s; ++s) {
-            char c[2] = {*s, 0};
-            if (*s == '\t') {
-                ++cell;
-                fputs(end, out);
-                fprintf(out, start, cell < b->cells ? b->colspans[cell] : 1);
-            } else
-                html_escape(out, c);
-        }
-        fputs(end, out);
+        html_row_cells(out, b);
     } else {
         html_text(out, b, page, index);
     }
@@ -192,8 +306,10 @@ static void html(FILE *out, const Document *d, const char *stylesheet)
         fprintf(out, "<section class=\"page %s%sp%zu\">\n", p->fixed ? "fixed " : "",
                 p->geometric ? "pdf " : "", i);
         const char *open = NULL;
-        for (size_t j = 0; j < p->len; ++j) {
-            const Block *b = &p->blocks[j];
+        size_t leaf_count = 0;
+        const Block **leaves = page_leaves(p, &leaf_count);
+        for (size_t j = 0; j < leaf_count; ++j) {
+            const Block *b = leaves[j];
             if (p->fixed && b->kind == NOTE)
                 continue;
             const char *next = b->kind == TABLE_ROW && !b->positioned ? "table" : b->kind == ITEM ?
@@ -209,9 +325,10 @@ static void html(FILE *out, const Document *d, const char *stylesheet)
             fprintf(out, "</%s>\n", open);
         fputs("</section>\n", out);
         if (p->fixed)
-            for (size_t j = 0; j < p->len; ++j)
-                if (p->blocks[j].kind == NOTE)
-                    html_block(out, &p->blocks[j], i, j);
+            for (size_t j = 0; j < leaf_count; ++j)
+                if (leaves[j]->kind == NOTE)
+                    html_block(out, leaves[j], i, j);
+        free(leaves);
     }
     fputs("</body></html>\n", out);
 }
@@ -275,6 +392,24 @@ static int reading_order(const void *a, const void *b)
     return x->source < y->source ? -1 : x->source > y->source;
 }
 
+static bool row_join_text(const Block *b, Buffer *out)
+{
+    if (!b->children_len)
+        return !b->text.len || append(out, b->text.data, b->text.len);
+    for (size_t i = 0; i < b->children_len; ++i) {
+        const Block *cell = &b->children[i];
+        if (i && !puts_buf(out, "\t"))
+            return false;
+        if (cell->text.len) {
+            if (!append(out, cell->text.data, cell->text.len))
+                return false;
+        } else if (!block_flat_text(cell, out)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool textual(FILE *out, Document *d, bool md)
 {
     bool found = false;
@@ -283,21 +418,47 @@ static bool textual(FILE *out, Document *d, bool md)
         if (i)
             fputs(md ? "\n---\n\n" : "\n\f\n", out);
         bool table = false;
+        size_t leaf_count = 0;
+        const Block **leaves = page_leaves(p, &leaf_count);
+        if (p->len && !leaves)
+            return failure(d, "out of memory arranging PDF text");
         Order *order = NULL;
-        if (p->geometric && p->len) {
-            order = malloc(p->len * sizeof(*order));
-            if (!order)
+        if (p->geometric && leaf_count) {
+            order = malloc(leaf_count * sizeof(*order));
+            if (!order) {
+                free(leaves);
                 return failure(d, "out of memory arranging PDF text");
-            for (size_t j = 0; j < p->len; ++j) {
-                const Block *b = &p->blocks[j];
+            }
+            for (size_t j = 0; j < leaf_count; ++j) {
+                const Block *b = leaves[j];
                 order[j] = (Order){b, (int)((b->y + b->size * .81) / 4), j};
             }
-            qsort(order, p->len, sizeof(*order), reading_order);
+            qsort(order, leaf_count, sizeof(*order), reading_order);
         }
         int line_band = 0;
         bool line_started = false;
-        for (size_t j = 0; j < p->len; ++j) {
-            const Block *b = order ? order[j].b : &p->blocks[j];
+        for (size_t j = 0; j < leaf_count; ++j) {
+            const Block *b = order ? order[j].b : leaves[j];
+            if (!order && b->kind == TABLE_ROW && b->children_len) {
+                Buffer rowbuf = {0};
+                if (!row_join_text(b, &rowbuf)) {
+                    free(rowbuf.data);
+                    free(order);
+                    free(leaves);
+                    return failure(d, "out of memory arranging table text");
+                }
+                if (rowbuf.len) {
+                    found = true;
+                    if (md) {
+                        table_row(out, (const char *)rowbuf.data, !table);
+                        table = true;
+                    } else {
+                        fprintf(out, "%s\n", (const char *)rowbuf.data);
+                    }
+                }
+                free(rowbuf.data);
+                continue;
+            }
             const char *s = (const char *)b->text.data;
             if (!s || !*s || (p->geometric && strspn(s, " \t\n") == b->text.len))
                 continue;
@@ -338,6 +499,10 @@ static bool textual(FILE *out, Document *d, bool md)
                 md_inline(out, s, b->text.len, b->style, NULL);
             for (size_t k = 0; k < b->runs_len; ++k) {
                 const Run *r = &b->runs[k];
+                if (r->note_id && r->start == r->end) {
+                    fprintf(out, "[%u]", r->note_ref ? r->note_ref : r->note_id);
+                    continue;
+                }
                 md_inline(out, s + r->start, r->end - r->start, r->style, r->link);
             }
             fputs(b->kind == ITEM ? "\n" : "\n\n", out);
@@ -345,6 +510,7 @@ static bool textual(FILE *out, Document *d, bool md)
         if (line_started)
             fputc('\n',out);
         free(order);
+        free(leaves);
     }
     return found || failure(d, "document has no extractable text");
 }
