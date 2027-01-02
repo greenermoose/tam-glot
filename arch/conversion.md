@@ -26,6 +26,26 @@ cancels with status 0. An interrupt sets a flag observed by the read
 and write loops, exits with 128 plus the signal number and reports no
 error.
 
+## Limits and malformed input
+
+Input is bounded at 256 MiB. Decoded data across a conversion is bounded
+at 512 MiB in total; a single Office part may expand to at most 256 MiB,
+and an XML part is parsed only up to 32 MiB. A document holds at most
+10,000 pages and 100,000 blocks per page. PDF streams, ZIP entries, and
+the binary PPT compound file are read under these bounds, and reference
+walks terminate on cycles: sector chains, persist chains, and the PDF
+page tree (whose node visits are also limited relative to the cross-
+reference size).
+
+Malformed input — a truncated ZIP or XML part, an invalid compound-file
+sector chain, a cyclic reference, or data over a limit — fails with exit
+1 and a diagnostic on standard error. Nothing reaches standard output,
+no named destination is created, and an existing destination is left
+unchanged. Recognized content that converts only partially instead
+produces output with a warning per omission on standard error; under
+`--strict` that same conversion is rejected with exit 3 and writes
+neither a file nor standard output.
+
 ## Current fidelity
 
 - DOCX resolves the main part and relationships by Strict or

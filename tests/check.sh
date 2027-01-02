@@ -394,6 +394,66 @@ if command -v pdftotext >/dev/null && command -v pdfinfo >/dev/null; then
     grep -Fq 'Second slide' "$tmp/deckpic-text"
 fi
 
+# Bounded parsing (0.1.7): truncated, cyclic, and over-limit inputs fail
+# promptly with nothing on stdout and no completed named output.
+"${LUA:-lua}" "$here/bounded-fixtures.lua" "$fixtures" "$tmp"
+tmo() {
+    if command -v timeout >/dev/null; then timeout 10 "$@"; else "$@"; fi
+}
+expect_reject() {
+    # $1 = message fragment ('' = any), rest = tam-glot arguments
+    msg=$1; shift
+    if tmo "$glot" "$@" >"$tmp/bounded.out" 2>"$tmp/bounded.err"; then
+        fail "bounded case accepted: $*"
+    fi
+    test ! -s "$tmp/bounded.out" || fail "bounded case wrote to stdout: $*"
+    if [ -n "$msg" ]; then
+        grep -Fq "$msg" "$tmp/bounded.err" ||
+            fail "bounded case message lacked '$msg': $(cat "$tmp/bounded.err")"
+    fi
+}
+expect_reject 'invalid or oversized XML part in Office package' "$tmp/trunc-xml.docx"
+expect_reject 'invalid or oversized XML part in Office package' "$tmp/trunc-slide.pptx"
+expect_reject 'Office part exceeds the decompression limit' "$tmp/oversized-part.docx"
+expect_reject 'Office part exceeds the decompression limit' "$tmp/oversized-slide.pptx"
+expect_reject '' "$tmp/cfb-cycle.ppt"
+expect_reject '' "$tmp/cfb-outofrange.ppt"
+expect_reject '' "$tmp/pdf-selfcycle.pdf"
+expect_reject '' "$tmp/pdf-branchcycle.pdf"
+expect_reject 'malformed PDF page tree' "$tmp/pdf-branch21.pdf"
+# Mid-stream raw truncations of the committed fixtures.
+for file in word.docx deck.pptx pages.pdf; do
+    size=$(wc -c <"$fixtures/$file")
+    head -c $((size * 9 / 10)) "$fixtures/$file" >"$tmp/raw-trunc"
+    expect_reject '' "$tmp/raw-trunc"
+done
+size=$(wc -c <"$fixtures/deck.ppt")
+head -c $((size * 9 / 10 / 512 * 512)) "$fixtures/deck.ppt" >"$tmp/raw-trunc"
+expect_reject '' "$tmp/raw-trunc"
+# An over-limit named conversion preserves an existing destination.
+printf 'keep bounded\n' >"$tmp/bounded-keep.txt"
+if tmo "$glot" "$tmp/oversized-part.docx" -o "$tmp/bounded-keep.txt" 2>"$tmp/bounded.err"; then
+    fail "oversized named conversion was accepted"
+fi
+grep -qx 'keep bounded' "$tmp/bounded-keep.txt"
+grep -Fq 'Office part exceeds the decompression limit' "$tmp/bounded.err"
+# Recognized loss: a stroked path converts with a warning, --strict rejects.
+"$glot" "$tmp/pdf-loss.pdf" >"$tmp/pdf-loss.txt" 2>"$tmp/pdf-loss.err"
+grep -Fq 'Stroke loss' "$tmp/pdf-loss.txt"
+grep -Fq 'graphics or filters outside the supported subset' "$tmp/pdf-loss.err"
+if "$glot" --strict "$tmp/pdf-loss.pdf" >"$tmp/pdf-loss-strict.out" 2>"$tmp/pdf-loss-strict.err"; then
+    fail "strict mode accepted pdf-loss.pdf"
+else
+    test "$?" = 3
+fi
+test ! -s "$tmp/pdf-loss-strict.out"
+if "$glot" --strict "$tmp/pdf-loss.pdf" -o "$tmp/pdf-loss-strict.txt" 2>"$tmp/pdf-loss-strict.err"; then
+    fail "strict named conversion accepted pdf-loss.pdf"
+else
+    test "$?" = 3
+fi
+test ! -e "$tmp/pdf-loss-strict.txt"
+
 left=$(find "$tmp" -name '.tam-glot-*' -print)
 [ -z "$left" ] || fail "temporary files left behind: $left"
 "${LUA:-lua}" "$here/terminal.lua" "$glot" "$fixtures" "$tmp"

@@ -329,12 +329,12 @@ static bool entry(Word *w, const char *name, Buffer *data)
     if (!mz_zip_reader_file_stat(&w->zip, (mz_uint)index, &stat) ||
         stat.m_uncomp_size > GLOT_LIMIT ||
         stat.m_uncomp_size > GLOT_EXPANDED - w->extracted)
-        return failure(w->doc, "DOCX part exceeds the decompression limit");
+        return failure(w->doc, "Office part exceeds the decompression limit");
     size_t n = (size_t)stat.m_uncomp_size;
     if (!grow((void **)&data->data, &data->cap, n + 1, 1))
         return failure(w->doc, "out of memory");
     if (!mz_zip_reader_extract_to_mem(&w->zip, (mz_uint)index, data->data, n, 0))
-        return failure(w->doc, "malformed or encrypted DOCX part");
+        return failure(w->doc, "malformed or encrypted Office part");
     data->data[n] = 0;
     data->len = n;
     w->extracted += n;
@@ -349,7 +349,7 @@ static Node *xml(Word *w, const char *name)
         if (b.len <= 32 * 1024 * 1024)
             out = parse_xml(b);
         if (!out)
-            failure(w->doc, "invalid or oversized XML part in DOCX");
+            failure(w->doc, "invalid or oversized XML part in Office package");
     }
     free(b.data);
     return out;

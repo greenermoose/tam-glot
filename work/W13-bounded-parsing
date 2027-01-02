@@ -1,0 +1,80 @@
+W13 BOUNDED PARSING AND CONSISTENT LOSS REPORTING (0.1.7)
+
+Date: 2027-01-02
+AI harness: muse 1.5.5
+AI model: muse-ember-1.1
+
+GUIDANCE
+
+  Fred invoked /plan for "Do the next work slice for tam-glot",
+  then said "go" on the plan.
+
+DONE
+
+  - Bumped VERSION to 0.1.7.
+  - Added tests/bounded-fixtures.lua (pure Lua 5.5): a DOCX and a
+    PPTX with truncated XML inside a valid ZIP, both formats with a
+    deflated part claiming 300 MiB uncompressed (over the 256 MiB
+    per-part limit), CFB mutations of deck.ppt pointing the
+    directory stream's FAT entry at itself and out of range, PDF
+    page trees that cycle directly and branch through a cycle, a
+    fan-out-2 tree through 20 internal levels, and a PDF page with
+    one unsupported stroke operator.
+  - Wired the cases into tests/check.sh: each malformed input fails
+    nonzero with nothing on stdout, an over-limit named conversion
+    preserves an existing destination, mid-stream raw truncations
+    of all four committed fixtures fail, and the stroked PDF
+    converts with a loss warning but --strict rejects it with
+    exit 3 writing neither stdout nor a file.
+  - Fixed a proven defect in src/pdf_read.c: page_tree bounded
+    depth but not total visits, so a branching cycle revisiting
+    internal nodes toward leaves multiplied work (a 24-object file
+    built pages until the 10,000-page cap stopped it). Node visits
+    are now limited relative to the xref size and reported as
+    "malformed PDF page tree".
+  - Fixed DOCX-only wording in the shared Office reader
+    (src/office.c): over-limit, malformed-part, and invalid-XML
+    diagnostics now say "Office part" / "Office package", since
+    PPTX parts produce them too.
+  - Documented the limits and the malformed-versus-partial
+    distinction in arch/conversion.md: 256 MiB input, 512 MiB
+    decoded in total, 256 MiB per Office part, 32 MiB per XML part,
+    10,000 pages, 100,000 blocks per page.
+  - Everything else already held: truncated ZIP/XML, CFB sector
+    cycles and out-of-range chains, DIFAT cycles, persist chains,
+    style and shape inheritance depth, PDF object and content
+    depth, and the plain page-tree cycle all failed cleanly, and
+    strict rejection already wrote neither output nor stdout in
+    every reader.
+
+FAILED
+
+  Nothing in tam-glot. Two fixture-side failures shaped the work:
+  the first CFB cycle patch wrote through the wrong FAT sector
+  (the directory entry lives in DIFAT sector 7, not 0), so the
+  "cycle" file still converted; correcting the offset math made
+  the reader reject it. The first PPTX fixtures used a plain
+  id attribute where the reader correctly requires r:id, so even
+  the valid slide was rejected; naming the namespace fixed the
+  fixture. A stored part claiming 300 MiB is rejected by miniz at
+  container init ("invalid ZIP container"), so the limit fixture
+  claims the size on a deflated part, which reaches the reader's
+  own limit check and message.
+
+CHECKED
+
+  make test, make LUA=/usr/bin/lua test, and make sanitize pass.
+  The sanitizer run needs to be outside the agent sandbox because
+  LeakSanitizer cannot run under its ptrace. A clean rebuild
+  (make clean, stock Lua) passes with no network use; ldd shows
+  only libc. Scratch-prefix install, run, and uninstall pass.
+  One binary-output pipeline passes on the closing build:
+  deck.pptx to PDF on stdout opens in pdfinfo with 2 pages.
+
+HANDOFF
+
+  P01's automated slices are complete; PH01 remains in progress
+  on physical VT acceptance only. Next: Fred trials the prompt
+  and one conversion on a physical Linux console on the closing
+  build (0.1.0/0.1.1 acceptance plus 0.1.7's VT conversion), then
+  PH02 (P02, 0.2.0) is the next agent slice.

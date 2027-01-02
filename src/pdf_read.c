@@ -15,7 +15,7 @@ typedef struct {
 typedef struct {
     Bytes in;
     Xref *xref;
-    size_t cap, expanded;
+    size_t cap, expanded, tree_visits;
     Buffer *object_streams;
     size_t stream_cap;
     Document *doc;
@@ -1088,6 +1088,11 @@ static bool page_tree(Reader *r, size_t id, Inheritance base, unsigned depth)
 {
     if (!id || depth > 64)
         return false;
+    /* A page tree visits each node once, so total visits stay within the
+       xref size. Branching cycles otherwise revisit nodes exponentially
+       until the page cap stops them. */
+    if (++r->tree_visits > 2 * r->cap + 16)
+        return failure(r->doc, "malformed PDF page tree");
     Object o=object(r,id,0);
     Bytes type=key(o.value,"/Type");
     Bytes res=resolve(r,key(o.value,"/Resources"));

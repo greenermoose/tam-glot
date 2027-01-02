@@ -1,9 +1,10 @@
 # P01 First conversion matrix
 
-Status — In progress on 0.1.6. The automated baseline, reliability slice,
+Status — In progress on 0.1.7. The automated baseline, reliability slice,
 rebuild optimization (0.1.2), DOCX package/inline repair (0.1.3), the
-prompt guide (0.1.4, W10), PDF reading repair (0.1.5, W11), and slide
-selection and picture placement (0.1.6, W12) passed.
+prompt guide (0.1.4, W10), PDF reading repair (0.1.5, W11), slide
+selection and picture placement (0.1.6, W12), and bounded parsing
+(0.1.7, W13) passed.
 Physical kernel VT acceptance of 0.1.0 and 0.1.1 is pending. The PDF
 slice was renumbered from 0.1.4 to 0.1.5 because 0.1.4 shipped with W10;
 slide repair and phase close moved up one version with it.
@@ -148,10 +149,24 @@ phase with a known baseline for PH02's document structure work.
 - Make strict-mode outcomes consistent across supported readers. Report
   recognized omissions on stderr. A strict rejection writes neither a
   completed output file nor a document to stdout.
+- **Automated evidence recorded in W13.** `tests/bounded-fixtures.lua`
+  and `tests/check.sh` cover truncated XML in a valid ZIP and
+  mid-stream raw truncations of all four formats, CFB FAT cycle and
+  out-of-range chains, direct and branching PDF page-tree cycles, and
+  a deflated part claiming 300 MiB uncompressed (limit message, no
+  output, existing destination preserved). The stroked-path PDF
+  converts with a loss warning and `--strict` rejects it with exit 3
+  and no stdout or file. Fixed: PDF page-tree total-visit bound and
+  DOCX-only wording in shared Office diagnostics. `make test`,
+  `make LUA=/usr/bin/lua test`, and `make sanitize` passed; clean
+  rebuild is offline (ldd: libc only); scratch install/uninstall and
+  one binary-output pipeline (PPTX to PDF, 2 pages in pdfinfo) passed.
 - **Accept when** the full matrix, sanitizer suite, and bounded failure
   cases pass. Verify a clean offline build, executable dependencies,
   and install and uninstall under a scratch prefix. Confirm one physical
   VT conversion and one binary-output pipeline on the closing build.
+  (Automated checks pass; the physical VT conversion on the closing
+  build still waits for Fred.)
 
 ## Dependencies and risks
 

@@ -1,8 +1,14 @@
 WHATNOW
 
-Updated: 2027-01-02, with W12
+Updated: 2027-01-02, with W13
 
 STATE
+
+  0.1.7 on dev (W13): closed the reliability phase. Bounded parsing
+  covers truncated ZIP/XML, invalid CFB chains, cyclic references
+  and page trees, and over-limit parts, with consistent strict-mode
+  loss reporting and documented limits in arch/conversion.md. PH01
+  automated work is complete; only physical VT acceptance remains.
 
   0.1.6 on dev (W12): repaired slide selection and picture placement.
   PPTX slides follow presentation relationships, not part names;
@@ -54,13 +60,10 @@ STATE
 
 NEXT
 
-  1. Record physical VT acceptance of 0.1.0 and 0.1.1: run the
-     no-argument prompt in a kernel console, convert a fixture to a
-     name with a space, and open the result as UTF-8 text.
-  2. Start P01's 0.1.7: close the reliability phase (bounded parsing
-     of truncated ZIP/XML and invalid CFB chains, consistent strict
-     loss reporting, offline build and scratch install checks).
-     Tests run with `make test`.
+  1. Record physical VT acceptance of 0.1.0 and 0.1.1 and the 0.1.7
+     closing build: run the no-argument prompt in a kernel console,
+     convert a fixture to a name with a space, and open the result
+     as UTF-8 text. Then PH02 (P02, 0.2.0) is the next agent slice.
 
 WAITING FOR FRED
 
